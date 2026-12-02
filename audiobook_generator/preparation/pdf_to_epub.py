@@ -70,6 +70,23 @@ def _page_blocks(page, number: int, skip_cover_ocr: bool = False) -> list[str]:
     ]
 
 
+def _printed_heading(blocks: list[str]) -> tuple[str, int] | None:
+    """Find a prominent printed section at the start of a page without a PDF outline."""
+    if not blocks:
+        return None
+    marker = blocks[0].strip()
+    numbered = re.fullmatch(
+        r"(?:CODE|CHAPTER|CHAPITRE|PART|PARTIE|SECTION)\s+(?:\d+|[IVXLCDM]+)",
+        marker, re.IGNORECASE,
+    )
+    unnumbered = marker.upper() in {"PREFACE", "PRÉFACE", "PROLOGUE", "INTRODUCTION"}
+    if not (numbered or unnumbered):
+        return None
+    if len(blocks) > 1 and len(blocks[1]) <= 110 and blocks[1].isupper() and re.search(r"[A-Z]", blocks[1]):
+        return f"{marker} — {blocks[1]}", 2
+    return marker, 1
+
+
 def convert_pdf(path: str | Path, destination: str | Path, progress=lambda done, total: None) -> Path:
     source = Path(path)
     details = inspect_pdf(source)
@@ -92,7 +109,7 @@ def convert_pdf(path: str | Path, destination: str | Path, progress=lambda done,
             (i for i, page in enumerate(pdf) if len(page.get_text(sort=True).strip()) > 80),
             None,
         )
-        groups: list[tuple[str, list[tuple[int, list[str]]]]] = []
+        groups: list[tuple[str, list[tuple[int, list[str], tuple[str, int] | None]]]] = []
         readable_pages = 0
         for index, page in enumerate(pdf):
             number = index + 1
@@ -102,20 +119,29 @@ def convert_pdf(path: str | Path, destination: str | Path, progress=lambda done,
                 page, number,
                 skip_cover_ocr=first_substantial_page is not None and index < first_substantial_page,
             )
+            printed_heading = _printed_heading(blocks) if not outline else None
             readable_pages += bool(blocks)
-            groups[-1][1].append((number, blocks))
+            groups[-1][1].append((number, blocks, printed_heading))
             progress(number, pdf.page_count)
         if not readable_pages:
             raise PdfConversionError("Ce PDF ne contient aucun texte lisible.")
+    printed_toc = []
     for index, (heading, pages) in enumerate(groups, start=1):
         body = [f"<h1>{html.escape(heading)}</h1>"]
-        for _, blocks in pages:
+        file_name = f"section_{index:04}.xhtml"
+        for number, blocks, printed_heading in pages:
+            if printed_heading:
+                title, used = printed_heading
+                anchor = f"printed-section-{number}"
+                body.append(f'<h2 id="{anchor}">{html.escape(title)}</h2>')
+                printed_toc.append(epub.Link(f"{file_name}#{anchor}", title, anchor))
+                blocks = blocks[used:]
             body.extend(f"<p>{html.escape(block)}</p>" for block in blocks)
-        chapter = epub.EpubHtml(title=heading, file_name=f"section_{index:04}.xhtml", lang="fr")
+        chapter = epub.EpubHtml(title=heading, file_name=file_name, lang="fr")
         chapter.content = f"<html xmlns='http://www.w3.org/1999/xhtml'><head><title>{html.escape(heading)}</title></head><body>{''.join(body)}</body></html>"
         book.add_item(chapter)
         chapters.append(chapter)
-    book.toc = chapters
+    book.toc = printed_toc or chapters
     book.spine = ["nav", *chapters]
     book.add_item(epub.EpubNcx())
     book.add_item(epub.EpubNav())

@@ -15,6 +15,7 @@ from openai import OpenAI
 TRANSLATION_MODEL = "gpt-4.1-mini"
 DC = "http://purl.org/dc/elements/1.1/"
 SKIP_TAGS = {"script", "style"}
+FIXED_SECTION_LABELS = {"PREFACE": "PRÉFACE", "PROLOGUE": "PROLOGUE", "INTRODUCTION": "INTRODUCTION"}
 
 
 class TranslationError(ValueError):
@@ -175,6 +176,21 @@ def _translate_nodes(root, translator, progress, start, total):
         batch, batch_chars = [], 0
 
     for node, raw in nodes:
+        plain = raw.strip()
+        fixed = FIXED_SECTION_LABELS.get(plain.upper())
+        if fixed is None and re.fullmatch(r"(?:CODE|CHAPTER|CHAPITRE)\s+\d+", plain, re.IGNORECASE):
+            fixed = plain
+        if fixed is not None:
+            flush()
+            prefix = re.match(r"^\s*", raw).group()
+            suffix = re.search(r"\s*$", raw).group()
+            if node.is_tail:
+                node.getparent().tail = prefix + fixed + suffix
+            else:
+                node.getparent().text = prefix + fixed + suffix
+            done += len(plain)
+            progress(min(done, total), total)
+            continue
         if batch and (batch_chars + len(raw) > 3500 or len(batch) >= getattr(translator, "batch_size", 35)):
             flush()
         batch.append((node, raw))

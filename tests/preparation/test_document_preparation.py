@@ -65,6 +65,26 @@ def test_pdf_to_epub_has_text_and_navigation(tmp_path):
     assert target.is_file() and target.stat().st_size > 0
 
 
+def test_pdf_without_outline_uses_printed_chapter_titles_for_navigation(tmp_path):
+    source = tmp_path / "printed-titles.pdf"
+    target = tmp_path / "printed-titles.epub"
+    pdf = pymupdf.open()
+    for marker, title in [("PREFACE", ""), ("CODE 1", "THE CODE OF MUSIC")]:
+        page = pdf.new_page()
+        page.insert_text((50, 70), marker)
+        if title:
+            page.insert_text((50, 95), title)
+        page.insert_text((50, 125), "A full paragraph of readable content belongs to this chapter and should remain in the book.")
+    pdf.save(source)
+    convert_pdf(source, target)
+    book = epub.read_epub(target)
+    assert [entry.title for entry in book.toc] == ["PREFACE", "CODE 1 — THE CODE OF MUSIC"]
+    chapter = book.get_item_with_href("section_0001.xhtml")
+    root = etree.fromstring(chapter.get_content())
+    assert root.xpath("//*[local-name()='h2' and @id='printed-section-2']")
+    assert b"full paragraph of readable content" in chapter.get_content()
+
+
 def test_scanned_pdf_reports_ocr_requirement(tmp_path, monkeypatch):
     source = tmp_path / "scan.pdf"
     pdf = pymupdf.open()
@@ -146,6 +166,32 @@ def test_pdf_derived_epub_translation_rejoins_sentence_across_pages(tmp_path):
     assert len(paragraphs) == 1
     assert paragraphs[0].text.startswith("FR He described the disease as a living evil spirit.")
     assert " v " not in paragraphs[0].text
+
+
+def test_translation_keeps_short_printed_section_markers(tmp_path):
+    source = tmp_path / "markers.epub"
+    target = tmp_path / "french.epub"
+    book = epub.EpubBook()
+    book.set_identifier("markers")
+    book.set_title("Markers")
+    book.set_language("en")
+    chapter = epub.EpubHtml(title="Markers", file_name="markers.xhtml", lang="en")
+    chapter.content = (
+        "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+        "<p>PROLOGUE</p><p>CODE 6</p>"
+        "<p>This real paragraph contains enough English words to be translated.</p>"
+        "</body></html>"
+    )
+    book.add_item(chapter)
+    book.spine = ["nav", chapter]
+    book.add_item(epub.EpubNav())
+    epub.write_epub(source, book)
+    translate_epub(source, target, translator=FakeTranslator())
+    result = epub.read_epub(target, {"ignore_ncx": True}).get_item_with_href("markers.xhtml")
+    root = etree.fromstring(result.get_content())
+    assert [node.text for node in root.xpath("//*[local-name()='p']")] == [
+        "PROLOGUE", "CODE 6", "FR This real paragraph contains enough English words to be translated."
+    ]
 
 
 def test_preparation_queue_persists_and_never_saves_api_key(tmp_path, monkeypatch):
