@@ -3,6 +3,7 @@ from __future__ import annotations
 from html import escape
 
 from audiobook_generator.queue.models import BookJob, JobStatus
+from audiobook_generator.ui.icons import BOOK_ICON
 
 
 STATUS_LABELS = {
@@ -29,9 +30,9 @@ def estimated_conversion_minutes(job: BookJob) -> int:
 
 def render_queue(jobs: list[BookJob]) -> str:
     if not jobs:
-        return """
+        return f"""
         <section class="empty-queue" aria-live="polite">
-          <span class="empty-icon" aria-hidden="true">◇</span>
+          <span class="empty-icon" aria-hidden="true">{BOOK_ICON}</span>
           <h2>Aucun livre dans la file</h2>
           <p>Déposez vos EPUB ci-dessus pour préparer vos premiers livres audio.</p>
         </section>
@@ -53,7 +54,7 @@ def render_queue(jobs: list[BookJob]) -> str:
         eta = estimated_conversion_minutes(job)
         cards.append(f"""
         <article class="job-card" data-status="{job.status.value}">
-          <div class="book-mark" aria-hidden="true">▤</div>
+          <div class="book-mark" aria-hidden="true">{BOOK_ICON}</div>
           <div class="job-identity">
             <h3>{escape(job.analysis.title)}</h3>
             <p>{escape(job.analysis.author)}</p>

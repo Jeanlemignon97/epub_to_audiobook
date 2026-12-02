@@ -50,7 +50,8 @@ def test_preparation_ui_reflows_and_keeps_actions_reachable(tmp_path):
                     for scale in (1.0, 1.3):
                         page = browser.new_page(viewport={"width": width, "height": height})
                         page.goto(url, wait_until="domcontentloaded")
-                        page.get_by_role("tab", name="Préparer un EPUB").click()
+                        page.get_by_role("tab", name="Préparer").wait_for()
+                        page.get_by_role("tab", name="Préparer").click()
                         page.evaluate("scale => document.documentElement.style.fontSize = `${16 * scale}px`", scale)
                         metrics = page.evaluate("""() => ({
                           scroll: document.body.scrollWidth,
@@ -64,20 +65,28 @@ def test_preparation_ui_reflows_and_keeps_actions_reachable(tmp_path):
                         assert metrics["heading"] <= width
                         assert len(metrics["actions"]) == 2
                         assert all(action["height"] >= 48 and action["width"] >= 48 for action in metrics["actions"])
+                        assert page.get_by_role("tab", name="Préparer").bounding_box()["height"] >= 48
                         button = page.get_by_role("button", name="Lancer la préparation")
                         button.scroll_into_view_if_needed()
                         assert button.is_visible()
-                        page.get_by_text("Anglais → français · local et gratuit", exact=True).click()
+                        page.get_by_text("Sur ce Mac · gratuit", exact=True).click()
                         local_preview = page.get_by_role("button", name="Tester un extrait en français")
                         local_preview.scroll_into_view_if_needed()
                         assert local_preview.is_visible()
                         assert local_preview.bounding_box()["height"] >= 48
                         assert page.evaluate("document.body.scrollWidth <= innerWidth")
+                        page.get_by_role("tab", name="Livre audio").click()
+                        audio_action = page.get_by_role("button", name="Ajouter à la file et convertir")
+                        audio_action.scroll_into_view_if_needed()
+                        assert audio_action.is_visible()
+                        assert audio_action.bounding_box()["height"] >= 48
+                        assert page.get_by_text("File d’attente audio", exact=True).is_visible()
+                        assert page.evaluate("document.body.scrollWidth <= innerWidth")
                         page.close()
 
                 page = browser.new_page(viewport={"width": 320, "height": 640})
                 page.goto(url, wait_until="domcontentloaded")
-                page.get_by_role("tab", name="Préparer un EPUB").click()
+                page.get_by_role("tab", name="Préparer").click()
                 page.get_by_role("button", name="Lancer la préparation").click()
                 page.get_by_text("Choisissez d’abord un PDF ou un EPUB.").wait_for()
                 source = tmp_path / "sample.pdf"
@@ -85,8 +94,11 @@ def test_preparation_ui_reflows_and_keeps_actions_reachable(tmp_path):
                 pdf.new_page().insert_text((50, 80), "A sample book\nEnough readable text for the PDF conversion browser test and a valid EPUB.")
                 pdf.set_metadata({"title": "Sample browser book"})
                 pdf.save(source)
+                page.get_by_text("Convertir PDF en EPUB", exact=True).click()
+                page.get_by_text("Comment traduire ?", exact=True).wait_for(state="hidden")
                 page.locator('input[type="file"]').last.set_input_files(str(source))
                 page.locator('.file-preview .filename[aria-label="sample.pdf"]').wait_for()
+                page.wait_for_timeout(500)  # let the upload reset stale analysis before inspection
                 page.get_by_role("button", name="Analyser le livre").click()
                 page.get_by_text("Sample browser book").first.wait_for()
                 page.get_by_role("button", name="Lancer la préparation").click()
@@ -108,7 +120,8 @@ def test_preparation_ui_reflows_and_keeps_actions_reachable(tmp_path):
                 book.add_item(epub.EpubNav())
                 book.add_item(epub.EpubNcx())
                 epub.write_epub(english, book)
-                page.get_by_text("Anglais → français · local et gratuit", exact=True).click()
+                page.get_by_text("Traduire en français", exact=True).click()
+                page.get_by_text("Comment traduire ?", exact=True).wait_for()
                 page.locator('.file-preview .filename[aria-label="sample.pdf"]').wait_for(state="hidden")
                 page.wait_for_timeout(500)  # let Gradio's kind-change event finish
                 page.locator('input[type="file"]').last.set_input_files(str(english))
@@ -118,7 +131,7 @@ def test_preparation_ui_reflows_and_keeps_actions_reachable(tmp_path):
                 page.get_by_text("aucun coût d’API", exact=False).wait_for()
                 assert page.evaluate("document.body.scrollWidth <= innerWidth")
                 assert not page.get_by_role("checkbox", name="J’ai lu l’estimation").is_visible()
-                page.get_by_text("Anglais → français · OpenAI payant", exact=True).click()
+                page.get_by_text("Avec OpenAI · payant", exact=True).click()
                 page.get_by_role("textbox", name="Clé API OpenAI pour la traduction").wait_for()
                 page.get_by_role("button", name="Analyser le livre").click()
                 page.get_by_text("Coût estimé", exact=False).wait_for()

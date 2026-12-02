@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from html import escape
 from pathlib import Path
+from audiobook_generator.ui.icons import BOOK_ICON
 
 STATUS = {
     "pending": ("En attente", "status-waiting"),
@@ -16,7 +17,7 @@ def render_preparations(
     jobs: list[dict], container_root: str = "", visible_root: str = ""
 ) -> str:
     if not jobs:
-        return '<div class="empty-queue"><div class="empty-icon">◇</div><h2>Aucun livre préparé</h2><p>Importez un PDF ou un EPUB anglais pour commencer.</p></div>'
+        return f'<div class="empty-queue"><div class="empty-icon" aria-hidden="true">{BOOK_ICON}</div><h2>Aucun livre préparé</h2><p>Importez un PDF ou un EPUB anglais pour commencer.</p></div>'
     cards = []
     for job in jobs:
         label, css = STATUS.get(job["status"], ("Inconnu", "status-info"))
@@ -39,7 +40,7 @@ def render_preparations(
         error = f'<p class="job-error">{escape(job["error"])}</p>' if job["error"] else ""
         cards.append(f'''
             <article class="job-card preparation-card">
-              <div class="book-mark" aria-hidden="true">▤</div>
+              <div class="book-mark" aria-hidden="true">{BOOK_ICON}</div>
               <div class="job-identity"><h3>{escape(job["title"])}</h3><p>{escape(action)}</p></div>
               <div class="job-progress">
                 <div class="status-line"><span class="status-badge {css}">{label}</span><span>{fraction} %</span></div>

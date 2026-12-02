@@ -12,6 +12,7 @@ from audiobook_generator.preparation.local_translate import OllamaTranslator
 from audiobook_generator.preparation.service import PreparationService
 from audiobook_generator.queue.service import QueueService
 from audiobook_generator.ui.preparation_view import preparation_choices, render_preparations
+from audiobook_generator.ui.icons import BOOK_ICON
 from audiobook_generator.ui.queue_view import render_queue, selector_choices
 from audiobook_generator.ui.voice_preview import VoicePreview
 
@@ -210,10 +211,13 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
         except Exception as exc:
             return f'<p class="job-error">{html.escape(str(exc))}</p>'
 
-    def change_preparation_kind(kind, file):
+    def change_preparation_kind(action, engine, file):
+        kind = "pdf_to_epub" if action == "pdf_to_epub" else engine
         expected = ".pdf" if kind == "pdf_to_epub" else ".epub"
         file_update = gr.update(value=None) if file and Path(file).suffix.lower() != expected else gr.update()
         return (
+            kind,
+            gr.update(visible=action != "pdf_to_epub"),
             gr.update(value=False, visible=kind == "translate_en_fr"),
             "<p>Analysez le livre avant de lancer la préparation.</p>",
             None,
@@ -249,24 +253,36 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
 
     with gr.Blocks(
         analytics_enabled=False,
-        title="Mes livres",
+        title="Mes livres audio",
         css_paths=css_path,
         fill_width=True,
     ) as ui:
         with gr.Column(elem_classes="app-shell", min_width=0):
-            gr.HTML("""
+            gr.HTML(f"""
             <header class="hero-copy">
-              <h1>Mes livres</h1>
-              <p>Préparez un EPUB français, puis écoutez-le avec une voix naturelle.</p>
+              <span class="brand-mark" aria-hidden="true">{BOOK_ICON}</span>
+              <div><h1>Mes livres audio</h1>
+              <p>Préparez vos livres, choisissez une voix et retrouvez chaque conversion.</p></div>
             </header>
             """)
             with gr.Tabs(elem_classes="book-tabs"):
                 with gr.Tab("Livre audio", id="audio"):
-                    with gr.Group(elem_classes="panel"):
+                    gr.HTML("""
+                    <div class="section-heading"><div><h2>Convertir mes EPUB</h2>
+                    <p>Chaque livre devient un M4B avec des repères pour retrouver les chapitres.</p></div></div>
+                    """)
+                    with gr.Group(elem_classes="panel upload-panel"):
+                        gr.HTML("<h3>Déposer mes livres</h3><p>Ajoutez jusqu’à trois EPUB à la fois.</p>")
                         files = gr.File(
-                            label="Déposer jusqu’à 3 livres EPUB",
+                            label="Choisir des fichiers EPUB",
                             file_types=[".epub"], file_count="multiple", type="filepath",
+                            elem_classes="upload-field",
                         )
+                        add_button = gr.Button("Ajouter à la file et convertir", variant="primary", min_width=210)
+                    notice = gr.Markdown("Vos conversions continuent même si vous fermez cette page.", elem_classes="inline-notice")
+                    gr.HTML("<div class='section-heading'><div><h2>File d’attente audio</h2><p>Suivez la progression et le temps estimé de vos livres.</p></div></div>")
+                    queue_html = gr.HTML(render_queue(service.list_jobs()))
+                    with gr.Accordion("Options de narration et de destination", open=False, elem_classes="options-panel"):
                         with gr.Row(elem_classes="settings-row"):
                             provider = gr.Dropdown(
                                 [("OpenAI (recommandé)", "openai"), ("Edge (gratuit)", "edge")],
@@ -296,13 +312,9 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                             )
                         with gr.Row(elem_classes="action-row"):
                             preview_button = gr.Button("▶ Écouter un extrait", min_width=180)
-                            add_button = gr.Button("Ajouter et convertir", variant="primary", min_width=210)
                         preview_audio = gr.Audio(label="Aperçu de la voix", interactive=False)
-
-                    notice = gr.Markdown("Prêt à recevoir vos EPUB. Trois fichiers maximum par ajout.")
-                    gr.HTML("<h2>File d’attente audio</h2>")
-                    queue_html = gr.HTML(render_queue(service.list_jobs()))
-                    with gr.Group(elem_classes="panel"):
+                    with gr.Group(elem_classes="panel manage-panel"):
+                        gr.HTML("<h3>Gérer un livre</h3><p>Choisissez un livre de la file pour le mettre en pause, le reprendre ou le télécharger.</p>")
                         selected_job = gr.Dropdown(
                             choices=selector_choices(service.list_jobs()), label="Livre sélectionné"
                         )
@@ -316,24 +328,32 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                         )
                         download = gr.File(label="Télécharger le M4B", interactive=False, visible=False)
 
-                with gr.Tab("Préparer un EPUB", id="prepare"):
-                    gr.Markdown("Convertissez un PDF en EPUB, ou traduisez un EPUB anglais en français. Le fichier obtenu s’ouvre dans Books et peut ensuite être déposé dans l’onglet **Livre audio**.")
-                    with gr.Group(elem_classes="panel"):
-                        preparation_kind = gr.Radio(
-                            [("PDF → EPUB", "pdf_to_epub"),
-                             ("Anglais → français · local et gratuit", "translate_en_fr_local"),
-                             ("Anglais → français · OpenAI payant", "translate_en_fr")],
-                            value="pdf_to_epub", label="Que voulez-vous faire ?",
+                with gr.Tab("Préparer", id="prepare"):
+                    gr.HTML("<div class='section-heading'><div><h2>Préparer un livre</h2><p>Transformez un PDF en EPUB ou traduisez un EPUB anglais en français. Le résultat s’ouvre dans Books.</p></div></div>")
+                    with gr.Group(elem_classes="panel preparation-panel"):
+                        gr.HTML("<h3>Importer un document</h3><p>Glissez un PDF ou un EPUB ici, ou choisissez un fichier.</p>")
+                        preparation_file = gr.File(
+                            label="Choisir un fichier PDF ou EPUB",
+                            file_types=[".pdf", ".epub"], type="filepath",
+                            elem_classes="upload-field",
+                        )
+                        preparation_action = gr.Radio(
+                            [("Traduire en français", "translate"),
+                             ("Convertir PDF en EPUB", "pdf_to_epub")],
+                            value="translate", label="Que voulez-vous faire avec ce livre ?",
                             elem_classes="preparation-choice",
                         )
-                        preparation_file = gr.File(
-                            label="Livre à préparer (PDF ou EPUB)",
-                            file_types=[".pdf", ".epub"], type="filepath",
+                        translation_engine = gr.Radio(
+                            [("Sur ce Mac · gratuit", "translate_en_fr_local"),
+                             ("Avec OpenAI · payant", "translate_en_fr")],
+                            value="translate_en_fr_local", label="Comment traduire ?",
+                            elem_classes="engine-choice",
                         )
-                        inspect_button = gr.Button("Analyser le livre")
+                        preparation_kind = gr.State("translate_en_fr_local")
+                        inspect_button = gr.Button("Analyser le livre", variant="primary", elem_classes="inspect-action")
                         analysis_html = gr.HTML("<p>Analysez le livre avant de lancer la préparation.</p>")
                         translation_preview_button = gr.Button(
-                            "Tester un extrait en français", visible=False,
+                            "Tester un extrait en français", visible=True,
                         )
                         translation_preview_html = gr.HTML("")
                         analysis_state = gr.State(None)
@@ -353,9 +373,9 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                             elem_classes="translation-confirmation",
                             visible=False,
                         )
-                        prepare_button = gr.Button("Lancer la préparation", variant="primary")
-                    preparation_notice = gr.Markdown("Un livre est préparé à la fois. Actualiser la page ne l’arrête pas.")
-                    gr.HTML("<h2>Livres préparés</h2>")
+                        prepare_button = gr.Button("Lancer la préparation", variant="primary", elem_classes="prepare-action")
+                    preparation_notice = gr.Markdown("Un livre est préparé à la fois. Actualiser la page ne l’arrête pas.", elem_classes="inline-notice")
+                    gr.HTML("<div class='section-heading'><div><h2>File de traitement</h2><p>Retrouvez les préparations en cours et les EPUB prêts à ouvrir.</p></div></div>")
                     preparation_queue = gr.HTML(render_preparations(
                         preparation.list_jobs(), default_destination, destination_label
                     ))
@@ -405,13 +425,14 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
             remove_duplicates, selected_job,
             [notice, queue_html, selected_job, download],
         )
-        preparation_kind.change(
-            change_preparation_kind,
-            [preparation_kind, preparation_file],
-            [confirm_translation, analysis_html, analysis_state,
-                               preparation_key, preparation_file,
-                               translation_preview_button, translation_preview_html],
-        )
+        for choice in (preparation_action, translation_engine):
+            choice.input(
+                change_preparation_kind,
+                [preparation_action, translation_engine, preparation_file],
+                [preparation_kind, translation_engine, confirm_translation,
+                 analysis_html, analysis_state, preparation_key, preparation_file,
+                 translation_preview_button, translation_preview_html],
+            )
         preparation_file.change(
             lambda: ("<p>Analysez le livre avant de lancer la préparation.</p>",
                      gr.update(value=False), None, ""),

@@ -24,43 +24,105 @@
   --input-border-color: rgba(255, 255, 255, .18);
   --button-secondary-background-fill: #213249;
   --button-secondary-text-color: #f8fafc;
-  background: radial-gradient(circle at top, #1b3148 0, #0a1422 52%);
+  background: radial-gradient(circle at 50% -280px, #203b58 0, #0a1422 58%);
   color: var(--text);
   min-height: 100vh;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .gradio-container, .gradio-container * { box-sizing: border-box; }
 
 .app-shell {
-  width: min(100% - 32px, 1180px);
+  width: min(100% - 40px, 1180px);
   max-width: 1180px;
   margin-inline: auto;
+  padding-block: clamp(24px, 4vw, 48px) 40px;
 }
 
-.hero-copy h1 { font-size: clamp(2rem, 5vw, 3.5rem); margin-bottom: .25rem; }
-.hero-copy p { color: var(--muted); font-size: clamp(1rem, 2vw, 1.2rem); }
+.hero-copy {
+  display: flex; align-items: center; gap: 18px;
+  padding-bottom: 24px; border-bottom: 1px solid var(--border);
+}
+.brand-mark {
+  display: grid; place-items: center; flex: none;
+  width: 58px; height: 58px; border: 1px solid rgba(247,169,40,.5);
+  border-radius: 16px; color: var(--amber); font-size: 2rem;
+  background: rgba(247,169,40,.09);
+}
+.brand-mark svg { width: 32px; height: 32px; }
+.hero-copy h1 { font-size: clamp(1.7rem, 3vw, 2.4rem); line-height: 1.15; margin: 0 0 4px; color: var(--text); }
+.hero-copy p { color: var(--muted); font-size: clamp(.94rem, 1.5vw, 1.05rem); margin: 0; }
 .hero-copy h1, .hero-copy p {
   max-width: 100%; white-space: normal; overflow-wrap: anywhere;
 }
 .book-tabs { min-width: 0; }
-.book-tabs [role="tablist"] { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 18px; }
-.book-tabs [role="tab"] {
-  min-height: 48px; padding: 10px 18px; white-space: normal;
-  border-radius: 12px; overflow-wrap: anywhere;
+.book-tabs [role="tablist"] {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+  max-width: 720px; margin: 26px auto 30px; padding: 5px;
+  border: 1px solid var(--border); border-radius: 16px;
+  background: #16263b;
+  height: auto !important; min-height: 64px !important;
+  overflow: visible !important;
 }
-.book-tabs [role="tab"][aria-selected="true"] { color: var(--amber-strong); }
+.book-tabs [role="tab"] {
+  min-height: 52px; padding: 10px 18px; white-space: normal;
+  border-radius: 11px; overflow-wrap: anywhere; border: 0;
+  font-weight: 700; font-size: 1.05rem; color: var(--muted);
+  height: auto !important; display: flex; align-items: center; justify-content: center;
+  line-height: 1.25; text-align: center;
+}
+.book-tabs [role="tab"][aria-selected="true"] {
+  color: #172033 !important; background: var(--amber) !important;
+  box-shadow: 0 4px 18px rgba(247,169,40,.18);
+}
 .book-tabs [role="tabpanel"] { min-width: 0; }
-.book-tabs .panel { margin-block: 14px; padding: clamp(14px, 2.5vw, 24px); }
+.book-tabs .panel { margin-block: 14px; padding: clamp(18px, 3vw, 30px); }
 .book-tabs .panel > .styler { background: transparent !important; }
 .book-tabs .panel > * { min-width: 0; }
+.section-heading { margin: 24px 0 14px; }
+.section-heading h2 { color: var(--text); font-size: clamp(1.45rem, 2.5vw, 2rem); line-height: 1.2; margin: 0 0 5px; }
+.section-heading p { color: var(--muted); margin: 0; max-width: 72ch; line-height: 1.5; }
+.panel h3 { color: var(--text); font-size: 1.25rem; margin: 0 0 4px; }
+.panel h3 + p { color: var(--muted); margin: 0 0 14px; line-height: 1.5; }
+.upload-panel, .preparation-panel { background: linear-gradient(145deg, #1a2e45, #142238) !important; }
+.upload-field { border: 2px dashed rgba(184,195,209,.58) !important; border-radius: 16px !important; background: rgba(22,39,58,.65) !important; }
+.upload-field [data-testid="block-label"] { background: transparent !important; border: none !important; }
+.upload-field button.boundedheight { height: 158px !important; min-height: 158px !important; max-height: 158px !important; }
+.upload-field button .wrap { font-size: 0 !important; }
+.upload-field button .wrap::after {
+  content: "Glissez un fichier ici ou cliquez pour choisir";
+  display: block; max-width: 22ch; margin-inline: auto;
+  color: var(--text); font-size: 1rem; line-height: 1.35;
+}
+.upload-field button .wrap .or { display: none !important; }
+.upload-panel button.primary, .preparation-panel button.primary { min-height: 54px; }
+.inline-notice { color: var(--muted); margin: 10px 2px; }
+.options-panel { margin-block: 20px; border: 1px solid var(--border) !important; border-radius: 16px !important; background: #17283e !important; }
+.options-panel > button { color: var(--text) !important; font-weight: 700; }
+.manage-panel { margin-top: 20px !important; }
 .preparation-choice { min-width: 0; }
+.preparation-choice > .wrap:not(.default), .engine-choice > .wrap:not(.default) {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+}
 .preparation-choice label {
-  white-space: normal; height: auto; min-height: 48px;
+  display: flex; align-items: center; width: 100%; padding: 16px;
+  white-space: normal; height: auto; min-height: 72px;
   background: var(--surface-soft) !important; color: var(--text) !important;
   border: 1px solid var(--border) !important;
 }
 .preparation-choice label.selected { border-color: var(--amber) !important; }
 .preparation-choice label span { color: var(--text) !important; }
+.engine-choice label {
+  white-space: normal; height: auto; min-height: 48px;
+  background: var(--surface-soft) !important; color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+}
+.engine-choice label.selected { border-color: var(--amber) !important; }
+.engine-choice label span { color: var(--text) !important; }
+.preparation-choice input[type="radio"], .engine-choice input[type="radio"] {
+  width: 20px; height: 20px; min-height: 20px; flex: none;
+  accent-color: var(--amber);
+}
 .panel [data-testid="block-label"] {
   background: var(--surface-soft) !important;
   color: var(--text) !important;
@@ -82,7 +144,7 @@
 .preparation-card .ready-note { overflow-wrap: anywhere; }
 .translation-confirmation label { white-space: normal; height: auto; min-height: 48px; }
 .panel, .job-card, .empty-queue {
-  background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
+  background: #17283e;
   border: 1px solid var(--border);
   border-radius: 18px;
 }
@@ -100,6 +162,7 @@
   border: 1px solid rgba(247, 169, 40, .55); border-radius: 10px;
   color: var(--amber); font-size: 1.5rem;
 }
+.book-mark svg { width: 28px; height: 28px; }
 .job-identity, .job-progress { min-width: 0; }
 .job-identity h3 {
   color: var(--text); margin: 0; line-height: 1.25;
@@ -122,8 +185,9 @@
 .empty-queue h2 { color: var(--text); }
 .empty-queue p { color: var(--muted); overflow-wrap: anywhere; }
 .empty-icon { color: var(--amber); font-size: 2.5rem; }
+.empty-icon svg { width: 42px; height: 42px; }
 
-button, [role="button"], input, select, textarea { min-height: 48px; }
+button, [role="button"], input:not([type="radio"]):not([type="checkbox"]):not([type="file"]), select, textarea { min-height: 48px; }
 button.primary { background: var(--amber) !important; color: #172033 !important; font-weight: 800 !important; }
 .dedupe-action button { white-space: normal; height: auto; min-height: 48px; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
@@ -132,6 +196,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 @media (max-width: 599px) {
   .gradio-container { width: 100% !important; min-width: 0 !important; padding-inline: 0 !important; }
+  .gradio-container main.app.fill_width { padding-inline: 0 !important; }
   .gradio-container main,
   .gradio-container .wrap,
   .gradio-container .contain {
@@ -139,12 +204,18 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     min-width: 0 !important; margin-inline: 0 !important; padding-inline: 0 !important;
   }
   .app-shell {
-    width: calc(100% + var(--size-8) + var(--size-8)) !important;
-    max-width: calc(100% + var(--size-8) + var(--size-8)) !important;
+    width: calc(100% + 64px) !important;
+    max-width: calc(100% + 64px) !important;
     min-width: 0 !important;
-    margin-inline: calc(-1 * var(--size-8)) !important;
-    padding-inline: 10px;
+    margin-inline: -32px !important;
+    padding: 20px 12px 32px;
   }
+  .hero-copy { align-items: flex-start; gap: 12px; }
+  .brand-mark { width: 44px; height: 44px; font-size: 1.5rem; border-radius: 12px; }
+  .book-tabs [role="tablist"] { margin: 20px 0 24px; }
+  .book-tabs [role="tab"] { font-size: .95rem; padding-inline: 6px; }
+  .section-heading { margin-top: 20px; }
+  .preparation-choice > .wrap:not(.default), .engine-choice > .wrap:not(.default) { grid-template-columns: minmax(0, 1fr); }
   .panel, .settings-row, .action-row { width: 100% !important; min-width: 0 !important; max-width: 100% !important; }
   .job-card { grid-template-columns: 44px minmax(0, 1fr); gap: 12px; padding: 14px; }
   .book-mark { width: 42px; height: 52px; }
@@ -154,8 +225,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .settings-row > * { width: 100% !important; min-width: 0 !important; }
   .action-row { flex-direction: column; }
   .action-row > * { width: 100% !important; min-width: 0 !important; }
-  .book-tabs [role="tablist"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .book-tabs [role="tab"] { width: 100%; padding-inline: 8px; }
+  .book-tabs [role="tab"] { width: 100%; }
 }
 
 @media (min-width: 600px) and (max-width: 839px) {
