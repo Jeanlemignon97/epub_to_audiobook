@@ -15,11 +15,32 @@ L'onglet **Préparer un EPUB** propose deux opérations :
   dans l'image Docker. Les PDF avec mise en page complexe, colonnes, tableaux ou
   nombreuses images peuvent demander une correction manuelle. Vérifiez le
   résultat dans Books avant de produire l'audio.
-- **Anglais → français** : traduction d'un EPUB sans DRM via l'API OpenAI.
-  Cliquez sur **Analyser le livre** pour voir un extrait et une estimation en
-  dollars US, puis confirmez le coût avant de lancer. Cette facture API est
-  distincte de l'abonnement ChatGPT. La traduction conserve les fichiers du
-  livre, les liens et les repères de navigation ; relisez les passages importants.
+- **Anglais → français · local et gratuit** : traduction d'un EPUB sans DRM
+  avec Ollama et `aya-expanse:8b` sur votre ordinateur. Aucune clé API et
+  aucun coût de traduction à l'usage. Cliquez sur **Analyser le livre**, puis
+  **Tester un extrait en français** pour juger la qualité avant de lancer le
+  livre entier. La première installation du modèle télécharge environ 5,1 Go ;
+  le calcul local peut être long pour un livre volumineux.
+- **Anglais → français · OpenAI payant** : option avec clé API. L'analyse
+  affiche un coût estimé en dollars US et demande une confirmation. Cette
+  facture API est distincte de l'abonnement ChatGPT.
+
+Les deux modes conservent les fichiers du livre, les liens et les repères de
+navigation ; relisez les passages importants.
+
+Pour activer le mode local sur macOS :
+
+```bash
+brew install ollama
+brew services start ollama
+ollama pull aya-expanse:8b
+```
+
+Le service Ollama reste sur le Mac. La version Docker de l'application s'y
+connecte via `host.docker.internal:11434`. Si vous lancez l'application Python
+directement sur le Mac, elle utilise `127.0.0.1:11434`. Le bouton **Réessayer**
+reprend les sections déjà traduites après un arrêt ou une erreur.
+Le modèle Aya Expanse est distribué sous une [licence non commerciale](https://huggingface.co/CohereLabs/aya-expanse-8b).
 
 Un livre est préparé à la fois. L'état reste dans
 `audiobook_data/preparation.sqlite3` si la page est actualisée. Si l'application

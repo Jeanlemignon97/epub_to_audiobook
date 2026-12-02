@@ -67,6 +67,12 @@ def test_preparation_ui_reflows_and_keeps_actions_reachable(tmp_path):
                         button = page.get_by_role("button", name="Lancer la préparation")
                         button.scroll_into_view_if_needed()
                         assert button.is_visible()
+                        page.get_by_text("Anglais → français · local et gratuit", exact=True).click()
+                        local_preview = page.get_by_role("button", name="Tester un extrait en français")
+                        local_preview.scroll_into_view_if_needed()
+                        assert local_preview.is_visible()
+                        assert local_preview.bounding_box()["height"] >= 48
+                        assert page.evaluate("document.body.scrollWidth <= innerWidth")
                         page.close()
 
                 page = browser.new_page(viewport={"width": 320, "height": 640})
@@ -102,12 +108,18 @@ def test_preparation_ui_reflows_and_keeps_actions_reachable(tmp_path):
                 book.add_item(epub.EpubNav())
                 book.add_item(epub.EpubNcx())
                 epub.write_epub(english, book)
-                page.get_by_text("Anglais → français", exact=True).click()
+                page.get_by_text("Anglais → français · local et gratuit", exact=True).click()
                 page.locator('.file-preview .filename[aria-label="sample.pdf"]').wait_for(state="hidden")
                 page.wait_for_timeout(500)  # let Gradio's kind-change event finish
                 page.locator('input[type="file"]').last.set_input_files(str(english))
                 page.locator('.file-preview .filename[aria-label="english.epub"]').wait_for(state="attached")
                 page.wait_for_timeout(500)  # let Gradio's file-change event clear stale analysis
+                page.get_by_role("button", name="Analyser le livre").click()
+                page.get_by_text("aucun coût d’API", exact=False).wait_for()
+                assert page.evaluate("document.body.scrollWidth <= innerWidth")
+                assert not page.get_by_role("checkbox", name="J’ai lu l’estimation").is_visible()
+                page.get_by_text("Anglais → français · OpenAI payant", exact=True).click()
+                page.get_by_role("textbox", name="Clé API OpenAI pour la traduction").wait_for()
                 page.get_by_role("button", name="Analyser le livre").click()
                 page.get_by_text("Coût estimé", exact=False).wait_for()
                 page.get_by_role("checkbox", name="J’ai lu l’estimation").check()

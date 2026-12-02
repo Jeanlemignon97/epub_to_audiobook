@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from audiobook_generator.preparation.pdf_to_epub import convert_pdf, inspect_pdf
+from audiobook_generator.preparation.local_translate import OllamaTranslator
 from audiobook_generator.preparation.translate_epub import inspect_epub, translate_epub
 from audiobook_generator.queue.naming import safe_book_name
 
@@ -61,7 +62,7 @@ class PreparationService:
     def inspect(self, source: str | Path, kind: str) -> dict:
         if kind == "pdf_to_epub":
             return inspect_pdf(source)
-        if kind == "translate_en_fr":
+        if kind in {"translate_en_fr", "translate_en_fr_local"}:
             return inspect_epub(source)
         raise ValueError("Choisissez PDF vers EPUB ou anglais vers français.")
 
@@ -74,6 +75,8 @@ class PreparationService:
                 raise ValueError("Ajoutez votre clé API OpenAI pour traduire ce livre.")
             if not confirmed:
                 raise ValueError("Analysez le livre et confirmez le coût estimé avant de lancer la traduction.")
+        elif kind == "translate_en_fr_local":
+            OllamaTranslator().check_available()
         if not str(destination).strip():
             raise ValueError("Indiquez un dossier de destination pour l’EPUB.")
         destination_root = Path(destination).expanduser().resolve()
@@ -90,7 +93,7 @@ class PreparationService:
         book_name = safe_book_name(title)
         folder = destination_root / f"{book_name}-{job_id[:8]}"
         folder.mkdir()
-        result = folder / (f"{book_name} - français.epub" if kind == "translate_en_fr" else f"{book_name}.epub")
+        result = folder / (f"{book_name} - français.epub" if kind.startswith("translate_en_fr") else f"{book_name}.epub")
         private_dir = self.data_dir / "preparations" / job_id
         private_dir.mkdir(parents=True)
         private_source = private_dir / ("source.pdf" if kind == "pdf_to_epub" else "source.epub")
@@ -101,7 +104,8 @@ class PreparationService:
                 "original_name": source.name, "title": title,
                 "destination": str(destination_root), "result_path": str(result),
                 "status": "pending", "progress": 0.0,
-                "estimated_usd": info.get("estimated_usd", 0.0), "error": "",
+                "estimated_usd": info.get("estimated_usd", 0.0) if kind == "translate_en_fr" else 0.0,
+                "error": "",
             }
             with self._lock, self._connect() as db:
                 db.execute("""INSERT INTO preparations
@@ -172,6 +176,12 @@ class PreparationService:
         try:
             if job["kind"] == "pdf_to_epub":
                 convert_pdf(job["source_path"], job["result_path"], progress)
+            elif job["kind"] == "translate_en_fr_local":
+                translate_epub(
+                    job["source_path"], job["result_path"],
+                    translator=OllamaTranslator(), progress=progress,
+                    checkpoint_dir=Path(job["source_path"]).parent / "translated",
+                )
             else:
                 if not self._api_key:
                     raise ValueError("Clé API manquante. Renseignez-la puis cliquez sur Réessayer.")

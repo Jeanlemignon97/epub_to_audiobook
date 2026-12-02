@@ -8,6 +8,7 @@ from pathlib import Path
 import gradio as gr
 
 from audiobook_generator.config.ui_config import UiConfig
+from audiobook_generator.preparation.local_translate import OllamaTranslator
 from audiobook_generator.preparation.service import PreparationService
 from audiobook_generator.queue.service import QueueService
 from audiobook_generator.ui.preparation_view import preparation_choices, render_preparations
@@ -170,12 +171,19 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                     " ⚠ L’EPUB est déclaré en français ; vérifiez son contenu."
                     if info.get("language", "").lower().startswith("fr") else ""
                 )
-                message = (
-                    f"<strong>{html.escape(info['title'])}</strong> · {info['characters']:,} caractères. "
-                    f"Coût estimé : environ {info['estimated_usd']:.3f} $ US. "
-                    "La facturation réelle peut varier. L’API est facturée séparément de ChatGPT."
-                    + language_note
-                )
+                message = f"<strong>{html.escape(info['title'])}</strong> · {info['characters']:,} caractères. "
+                if kind == "translate_en_fr_local":
+                    message += (
+                        "Traduction sur ce Mac avec Ollama : aucun coût d’API. "
+                        "La création audio se règle séparément dans l’onglet Livre audio."
+                        + language_note
+                    )
+                else:
+                    message += (
+                        f"Coût estimé : environ {info['estimated_usd']:.3f} $ US. "
+                        "La facturation réelle peut varier. L’API est facturée séparément de ChatGPT."
+                        + language_note
+                    )
             preview = html.escape(info.get("preview", "")) or "Aucun extrait disponible."
             return (
                 f'<div class="analysis-result"><p>{message}</p><blockquote>{preview}</blockquote></div>',
@@ -183,6 +191,37 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
             )
         except Exception as exc:
             return f'<p class="job-error">{html.escape(str(exc))}</p>', None
+
+    def preview_local_translation(file):
+        try:
+            if not file:
+                raise ValueError("Choisissez d’abord un EPUB anglais.")
+            info = preparation.inspect(file, "translate_en_fr_local")
+            translator = OllamaTranslator()
+            translator.check_available()
+            source = info["preview"]
+            translated = translator.translate([source])[0]
+            return (
+                '<div class="analysis-result"><p><strong>Extrait original</strong></p>'
+                f'<blockquote>{html.escape(source)}</blockquote>'
+                '<p><strong>Traduction locale</strong></p>'
+                f'<blockquote>{html.escape(translated)}</blockquote></div>'
+            )
+        except Exception as exc:
+            return f'<p class="job-error">{html.escape(str(exc))}</p>'
+
+    def change_preparation_kind(kind, file):
+        expected = ".pdf" if kind == "pdf_to_epub" else ".epub"
+        file_update = gr.update(value=None) if file and Path(file).suffix.lower() != expected else gr.update()
+        return (
+            gr.update(value=False, visible=kind == "translate_en_fr"),
+            "<p>Analysez le livre avant de lancer la préparation.</p>",
+            None,
+            gr.update(visible=kind == "translate_en_fr"),
+            file_update,
+            gr.update(visible=kind == "translate_en_fr_local"),
+            "",
+        )
 
     def add_preparation(file, kind, dest, confirmed, key, analyzed):
         try:
@@ -282,7 +321,8 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                     with gr.Group(elem_classes="panel"):
                         preparation_kind = gr.Radio(
                             [("PDF → EPUB", "pdf_to_epub"),
-                             ("Anglais → français", "translate_en_fr")],
+                             ("Anglais → français · local et gratuit", "translate_en_fr_local"),
+                             ("Anglais → français · OpenAI payant", "translate_en_fr")],
                             value="pdf_to_epub", label="Que voulez-vous faire ?",
                             elem_classes="preparation-choice",
                         )
@@ -292,6 +332,10 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                         )
                         inspect_button = gr.Button("Analyser le livre")
                         analysis_html = gr.HTML("<p>Analysez le livre avant de lancer la préparation.</p>")
+                        translation_preview_button = gr.Button(
+                            "Tester un extrait en français", visible=False,
+                        )
+                        translation_preview_html = gr.HTML("")
                         analysis_state = gr.State(None)
                         with gr.Row(elem_classes="settings-row"):
                             preparation_destination = gr.Textbox(
@@ -362,21 +406,24 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
             [notice, queue_html, selected_job, download],
         )
         preparation_kind.change(
-            lambda kind: (gr.update(value=False, visible=kind == "translate_en_fr"),
-                          "<p>Analysez le livre avant de lancer la préparation.</p>", None,
-                          gr.update(visible=kind == "translate_en_fr"),
-                          gr.update(value=None)),
-            preparation_kind, [confirm_translation, analysis_html, analysis_state,
-                               preparation_key, preparation_file],
+            change_preparation_kind,
+            [preparation_kind, preparation_file],
+            [confirm_translation, analysis_html, analysis_state,
+                               preparation_key, preparation_file,
+                               translation_preview_button, translation_preview_html],
         )
         preparation_file.change(
             lambda: ("<p>Analysez le livre avant de lancer la préparation.</p>",
-                     gr.update(value=False), None),
-            outputs=[analysis_html, confirm_translation, analysis_state],
+                     gr.update(value=False), None, ""),
+            outputs=[analysis_html, confirm_translation, analysis_state,
+                     translation_preview_html],
         )
         inspect_button.click(
             inspect_preparation, [preparation_file, preparation_kind],
             [analysis_html, analysis_state],
+        )
+        translation_preview_button.click(
+            preview_local_translation, preparation_file, translation_preview_html,
         )
         prepare_button.click(
             add_preparation,

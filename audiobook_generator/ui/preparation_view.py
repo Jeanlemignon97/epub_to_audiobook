@@ -20,7 +20,11 @@ def render_preparations(
     cards = []
     for job in jobs:
         label, css = STATUS.get(job["status"], ("Inconnu", "status-info"))
-        action = "Traduction anglaise → française" if job["kind"] == "translate_en_fr" else "PDF → EPUB"
+        action = (
+            "Traduction anglaise → française (locale)" if job["kind"] == "translate_en_fr_local"
+            else "Traduction anglaise → française (OpenAI)" if job["kind"] == "translate_en_fr"
+            else "PDF → EPUB"
+        )
         fraction = max(0, min(100, round(job["progress"] * 100)))
         path = Path(job["result_path"])
         if container_root and visible_root:

@@ -7,6 +7,8 @@ services:
       AUDIOBOOK_OUTPUT_DIR: /exports
       AUDIOBOOK_OUTPUT_LABEL: ${AUDIOBOOK_EXPORT_DIR:-./audiobook_exports}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-aya-expanse:8b}
       MS_TTS_KEY: ${MS_TTS_KEY:-}
       MS_TTS_REGION: ${MS_TTS_REGION:-}
     ports:
