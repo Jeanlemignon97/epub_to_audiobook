@@ -70,12 +70,101 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
     )
     destination_label = os.environ.get("AUDIOBOOK_OUTPUT_LABEL", default_destination)
     prepared_destination = str(Path(default_destination) / "Livres EPUB")
-    prepared_destination_hint = (
-        f"Dans Docker, entrez un sous-dossier de {default_destination}. "
-        f"Sur votre ordinateur : {destination_label}."
-        if default_destination == "/exports"
-        else f"Par défaut, dans {destination_label}/Livres EPUB."
-    )
+    destination_root = Path(default_destination).expanduser().resolve()
+    destination_root.mkdir(parents=True, exist_ok=True)
+    Path(prepared_destination).mkdir(parents=True, exist_ok=True)
+
+    def destination_display(path: str, label: str) -> str:
+        relative = Path(path).resolve().relative_to(destination_root)
+        visible_path = Path(destination_label) / relative
+        return (
+            '<div class="destination-display">'
+            f'<span>{html.escape(label)}</span>'
+            f'<strong>📁 {html.escape(str(visible_path))}</strong>'
+            '</div>'
+        )
+
+    def select_destination(choice: str | None, label: str):
+        try:
+            if not choice:
+                raise ValueError("Sélectionnez un dossier dans la liste.")
+            folder = Path(choice).resolve()
+            if not folder.is_relative_to(destination_root) or not folder.is_dir():
+                raise ValueError("Choisissez un dossier dans le répertoire partagé.")
+            return str(folder), destination_display(str(folder), label), gr.update(visible=False), ""
+        except ValueError as exc:
+            return gr.update(), gr.update(), gr.update(visible=True), f"❌ {exc}"
+
+    def folder_choices(current: str):
+        return [
+            (f"📁 {folder.name}", str(folder.resolve()))
+            for folder in sorted(Path(current).iterdir(), key=lambda item: item.name.casefold())
+            if folder.is_dir() and folder.resolve().is_relative_to(destination_root)
+        ]
+
+    def folder_location(current: str):
+        relative = Path(current).resolve().relative_to(destination_root)
+        return f"<p class='folder-location'>Dossier affiché : <strong>{html.escape(str(Path(destination_label) / relative))}</strong></p>"
+
+    def folder_navigation(current: str, choice: str | None, direction: str):
+        try:
+            folder = Path(current).resolve()
+            if direction == "up":
+                target = folder.parent if folder != destination_root else folder
+            else:
+                if not choice:
+                    raise ValueError("Choisissez un sous-dossier à ouvrir.")
+                target = Path(choice).resolve()
+                if target.parent != folder:
+                    raise ValueError("Ce sous-dossier n’appartient pas au dossier affiché.")
+            if not target.is_relative_to(destination_root) or not target.is_dir():
+                raise ValueError("Ce dossier n’est pas accessible.")
+            return str(target), folder_location(str(target)), gr.update(
+                choices=folder_choices(str(target)), value=None
+            ), ""
+        except (ValueError, OSError) as exc:
+            return gr.update(), gr.update(), gr.update(), f"❌ {exc}"
+
+    def folder_picker(label: str, initial_path: str):
+        selected = gr.State(initial_path)
+        display = gr.HTML(destination_display(initial_path, label))
+        browse = gr.Button("Parcourir les dossiers…", elem_classes="folder-browse")
+        with gr.Group(visible=False, elem_classes="folder-picker") as panel:
+            current = gr.State(initial_path)
+            location = gr.HTML(folder_location(initial_path))
+            folders = gr.Dropdown(
+                choices=folder_choices(initial_path), label="Sous-dossiers",
+                info="Choisissez un sous-dossier, puis ouvrez-le.",
+                allow_custom_value=False,
+            )
+            error = gr.Markdown("")
+            with gr.Row(elem_classes="action-row"):
+                up = gr.Button("Remonter")
+                open_folder = gr.Button("Ouvrir le sous-dossier")
+            with gr.Row(elem_classes="action-row"):
+                confirm = gr.Button("Utiliser le dossier affiché", variant="primary")
+                cancel = gr.Button("Annuler")
+        browse.click(
+            lambda path: (
+                gr.update(visible=True), path, folder_location(path),
+                gr.update(choices=folder_choices(path), value=None), "",
+            ),
+            inputs=selected, outputs=[panel, current, location, folders, error],
+        )
+        up.click(
+            lambda path: folder_navigation(path, None, "up"),
+            inputs=current, outputs=[current, location, folders, error],
+        )
+        open_folder.click(
+            lambda path, choice: folder_navigation(path, choice, "open"),
+            inputs=[current, folders], outputs=[current, location, folders, error],
+        )
+        confirm.click(
+            lambda path: select_destination(path, label),
+            inputs=current, outputs=[selected, display, panel, error],
+        )
+        cancel.click(lambda: gr.update(visible=False), outputs=panel)
+        return selected
 
     def add_books(files, provider, model, voice, max_cost, destination, api_key):
         try:
@@ -301,11 +390,8 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                                 info="0 désactive le plafond. Le montant affiché reste une estimation.",
                             )
                         with gr.Row(elem_classes="settings-row"):
-                            destination = gr.Textbox(
-                                value=default_destination,
-                                label="Destination du M4B",
-                                info=f"Dossier visible sur cet ordinateur : {destination_label}",
-                            )
+                            with gr.Column(min_width=260):
+                                destination = folder_picker("Destination du M4B", default_destination)
                             api_key = gr.Textbox(
                                 value="", type="password", label="Clé API OpenAI (facultative)",
                                 info="Gardée seulement en mémoire jusqu’au redémarrage.",
@@ -358,10 +444,10 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                         translation_preview_html = gr.HTML("")
                         analysis_state = gr.State(None)
                         with gr.Row(elem_classes="settings-row"):
-                            preparation_destination = gr.Textbox(
-                                value=prepared_destination, label="Destination de l’EPUB",
-                                info=prepared_destination_hint,
-                            )
+                            with gr.Column(min_width=260):
+                                preparation_destination = folder_picker(
+                                    "Destination de l’EPUB", prepared_destination
+                                )
                             preparation_key = gr.Textbox(
                                 value="", type="password", label="Clé API OpenAI pour la traduction",
                                 info="Nécessaire ici ou dans .env. Gardée en mémoire seulement.",

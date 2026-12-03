@@ -26,6 +26,8 @@ def test_preparation_ui_reflows_and_keeps_actions_reachable(tmp_path):
     env["AUDIOBOOK_DATA_DIR"] = str(tmp_path / "data")
     env["AUDIOBOOK_OUTPUT_DIR"] = str(tmp_path / "exports")
     env["OPENAI_API_KEY"] = ""
+    chosen_folder = tmp_path / "exports" / "Mes essais"
+    chosen_folder.mkdir(parents=True)
     server = subprocess.Popen(
         [sys.executable, "main_ui.py", "--port", str(port)],
         cwd=Path(__file__).parents[2], env=env,
@@ -53,6 +55,25 @@ def test_preparation_ui_reflows_and_keeps_actions_reachable(tmp_path):
                         page.get_by_role("tab", name="Préparer").wait_for()
                         page.get_by_role("tab", name="Préparer").click()
                         page.evaluate("scale => document.documentElement.style.fontSize = `${16 * scale}px`", scale)
+                        page.get_by_role("button", name="Parcourir les dossiers…").click()
+                        picker_actions = page.locator(".folder-picker").last.locator("button")
+                        assert all(
+                            button.bounding_box()["height"] >= 48
+                            for button in picker_actions.all()
+                        )
+                        assert page.evaluate("document.body.scrollWidth <= innerWidth")
+                        if (width, scale) in {(320, 1.3), (1024, 1.3)}:
+                            page.get_by_role("button", name="Remonter").click()
+                            page.locator(".folder-location").last.get_by_text(str(tmp_path / "exports")).wait_for()
+                            page.get_by_role("listbox", name="Sous-dossiers").click()
+                            page.get_by_role("option", name="📁 Mes essais").click()
+                            page.get_by_role("button", name="Ouvrir le sous-dossier").click()
+                            page.locator(".folder-location").last.get_by_text(str(chosen_folder)).wait_for()
+                            page.get_by_role("button", name="Utiliser le dossier affiché").click()
+                            page.locator(".destination-display").last.get_by_text(str(chosen_folder), exact=False).wait_for()
+                            assert not page.locator(".folder-picker").last.is_visible()
+                        else:
+                            page.get_by_role("button", name="Annuler").click()
                         metrics = page.evaluate("""() => ({
                           scroll: document.body.scrollWidth,
                           viewport: innerWidth,
@@ -76,6 +97,18 @@ def test_preparation_ui_reflows_and_keeps_actions_reachable(tmp_path):
                         assert local_preview.bounding_box()["height"] >= 48
                         assert page.evaluate("document.body.scrollWidth <= innerWidth")
                         page.get_by_role("tab", name="Livre audio").click()
+                        page.get_by_text("Options de narration et de destination", exact=True).click()
+                        page.get_by_role("button", name="Parcourir les dossiers…").click()
+                        assert page.evaluate("document.body.scrollWidth <= innerWidth")
+                        if (width, scale) == (390, 1.0):
+                            page.get_by_role("listbox", name="Sous-dossiers").click()
+                            page.get_by_role("option", name="📁 Mes essais").click()
+                            page.get_by_role("button", name="Ouvrir le sous-dossier").click()
+                            page.locator(".folder-location").first.get_by_text(str(chosen_folder)).wait_for()
+                            page.get_by_role("button", name="Utiliser le dossier affiché").click()
+                            page.locator(".destination-display").first.get_by_text(str(chosen_folder), exact=False).wait_for()
+                        else:
+                            page.get_by_role("button", name="Annuler").click()
                         audio_action = page.get_by_role("button", name="Ajouter à la file et convertir")
                         audio_action.scroll_into_view_if_needed()
                         assert audio_action.is_visible()
@@ -101,9 +134,19 @@ def test_preparation_ui_reflows_and_keeps_actions_reachable(tmp_path):
                 page.wait_for_timeout(500)  # let the upload reset stale analysis before inspection
                 page.get_by_role("button", name="Analyser le livre").click()
                 page.get_by_text("Sample browser book").first.wait_for()
+                page.get_by_role("button", name="Parcourir les dossiers…").click()
+                page.get_by_role("button", name="Remonter").click()
+                page.locator(".folder-location").last.get_by_text(str(tmp_path / "exports")).wait_for()
+                page.get_by_role("listbox", name="Sous-dossiers").click()
+                page.get_by_role("option", name="📁 Mes essais").click()
+                page.get_by_role("button", name="Ouvrir le sous-dossier").click()
+                page.locator(".folder-location").last.get_by_text(str(chosen_folder)).wait_for()
+                page.get_by_role("button", name="Utiliser le dossier affiché").click()
+                page.locator(".destination-display").last.get_by_text(str(chosen_folder), exact=False).wait_for()
                 page.get_by_role("button", name="Lancer la préparation").click()
                 page.get_by_text("Prêt", exact=True).wait_for(timeout=30000)
                 page.get_by_text("Télécharger l’EPUB").wait_for()
+                assert list(chosen_folder.glob("Sample_browser_book-*/Sample_browser_book.epub"))
                 assert page.locator('.file-preview .download-link').last.get_attribute("download") == "Sample_browser_book.epub"
                 assert page.evaluate("document.body.scrollWidth <= innerWidth")
 

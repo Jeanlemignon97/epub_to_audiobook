@@ -70,9 +70,13 @@ Prérequis : Docker Desktop ou Docker Engine avec Compose.
    Vous pouvez aussi coller la clé dans le champ masqué de l’interface : elle
    reste uniquement en mémoire jusqu’au redémarrage et n’est pas enregistrée.
 
-   Pour choisir où recevoir les M4B, définissez `AUDIOBOOK_EXPORT_DIR` dans
-   `.env` (par exemple `/Users/votre-nom/Documents/Livres audio`). La destination
-   peut ensuite être affinée pour chaque ajout dans l’interface.
+   Pour choisir le dossier principal où recevoir les M4B et les EPUB préparés,
+   définissez `AUDIOBOOK_EXPORT_DIR` dans `.env` (par exemple
+   `/Users/votre-nom/Documents/Livres audio`). Dans l’interface, cliquez sur
+   **Parcourir les dossiers…** pour choisir un sous-dossier avant chaque ajout.
+   Le navigateur de dossiers montre uniquement ce dossier principal et ses
+   sous-dossiers, car ce sont les emplacements accessibles à Docker. Si vous
+   changez le dossier principal dans `.env`, redémarrez l’application.
 
 3. Construisez et lancez l’application :
 

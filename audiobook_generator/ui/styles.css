@@ -99,6 +99,22 @@
 .inline-notice { color: var(--muted); margin: 10px 2px; }
 .options-panel { margin-block: 20px; border: 1px solid var(--border) !important; border-radius: 16px !important; background: #17283e !important; }
 .options-panel > button { color: var(--text) !important; font-weight: 700; }
+.destination-display {
+  display: grid; gap: 6px; min-width: 0; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface-soft);
+}
+.destination-display span { color: var(--muted); line-height: 1.4; }
+.destination-display strong {
+  color: var(--text); font-weight: 600; line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.folder-browse button { min-height: 48px; white-space: normal; }
+.folder-picker { min-width: 0; }
+.folder-picker p { overflow-wrap: anywhere; }
+.folder-location { color: var(--muted); line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
+.folder-location strong { color: var(--text); }
+.folder-picker .action-row button { min-height: 48px; white-space: normal; height: auto; }
 .manage-panel { margin-top: 20px !important; }
 .preparation-choice { min-width: 0; }
 .preparation-choice > .wrap:not(.default), .engine-choice > .wrap:not(.default) {
