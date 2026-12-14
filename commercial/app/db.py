@@ -1,0 +1,151 @@
+"""Private service tables. All mutations that affect one reader lock that account first."""
+import os
+import time
+from pathlib import Path
+from uuid import uuid4
+
+from sqlalchemy import JSON, BigInteger, ForeignKey, String, create_engine, event, select, text, update
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+
+
+def now() -> int:
+    return int(time.time())
+
+
+def uid() -> str:
+    return str(uuid4())
+
+
+MODE = os.getenv("MODE", "local")
+if MODE not in {"local", "cloud"}:
+    raise RuntimeError("MODE must be local or cloud")
+
+
+def _engine():
+    url = os.getenv("DATABASE_URL")
+    if MODE == "cloud":
+        if not url or make_url(url).get_backend_name() not in ("postgresql", "postgres"):
+            raise RuntimeError("PostgreSQL DATABASE_URL required")
+        dsn = make_url(url).set(drivername="postgresql+psycopg")
+        sslmode = dsn.query.get("sslmode")
+        if sslmode not in ("verify-ca", "verify-full"):
+            sslmode = "require"
+        return create_engine(dsn, pool_pre_ping=True, hide_parameters=True,
+                             connect_args={"prepare_threshold": None, "sslmode": sslmode})
+    if not url:
+        directory = Path(os.getenv("DATA_DIR") or Path(__file__).resolve().parents[1] / "data")
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        url = f"sqlite:///{directory}/library.db"
+    if make_url(url).get_backend_name() != "sqlite":
+        raise RuntimeError("Local demo requires SQLite")
+    engine = create_engine(url, hide_parameters=True, connect_args={
+        "check_same_thread": False, "timeout": 30})
+
+    @event.listens_for(engine, "connect")
+    def sqlite_setup(connection, _):
+        connection.execute("PRAGMA foreign_keys = ON")
+    return engine
+
+
+engine = _engine()
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    email: Mapped[str]
+    expires_at: Mapped[int] = mapped_column(BigInteger, default=0)
+    cancel_pending: Mapped[bool] = mapped_column(default=False)
+    customer_id: Mapped[str | None] = mapped_column(unique=True)
+    subscription_id: Mapped[str | None] = mapped_column(unique=True)
+    prefs: Mapped[dict] = mapped_column(JSON, default=lambda: {
+        "speed": 1.0, "font": 18, "theme": "dark"})
+    previews: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class Book(Base):
+    __tablename__ = "books"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    # Starts at import time and advances with each saved reading position.
+    last_read: Mapped[int] = mapped_column("created", BigInteger, default=now)
+    title: Mapped[str]
+    author: Mapped[str]
+    cover: Mapped[bool]
+    chapters: Mapped[list] = mapped_column(JSON)
+    state: Mapped[dict] = mapped_column(JSON, default=lambda: {
+        "chapter": 0, "position": 0, "favorite": False, "bookmarks": []})
+    status: Mapped[str] = mapped_column(default="draft")
+    progress: Mapped[int] = mapped_column(default=0)
+    eta: Mapped[int | None]
+    voice: Mapped[str | None]
+    error: Mapped[str | None]
+    size: Mapped[int] = mapped_column(BigInteger)
+
+
+class Job(Base):
+    """One active conversion per book. Successful chapters persist independently."""
+    __tablename__ = "jobs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    book_id: Mapped[str] = mapped_column(ForeignKey("books.id"), unique=True)
+    created: Mapped[int] = mapped_column(BigInteger, default=now)
+    pending: Mapped[list] = mapped_column(JSON)
+    total: Mapped[int]
+    used: Mapped[int] = mapped_column(default=0)
+    lease: Mapped[str | None]
+    expires: Mapped[int] = mapped_column(BigInteger, index=True, default=0)
+
+
+class Cleanup(Base):
+    """Retry storage deletion across process or network failures."""
+    __tablename__ = "cleanup"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    due: Mapped[int] = mapped_column(BigInteger, index=True, default=now)
+
+
+class Generation(Base):
+    """Only numeric usage survives book deletion."""
+    __tablename__ = "generations"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    created: Mapped[int] = mapped_column(BigInteger, index=True, default=now)
+    characters: Mapped[int]
+
+
+def lock_account(db: Session, uid: str) -> Account:
+    if db.get_bind().dialect.name == "sqlite":
+        # SQLite ignores FOR UPDATE. Acquire the write lock before reading balances.
+        db.execute(update(Account).where(Account.id == uid).values(expires_at=Account.expires_at))
+    return db.execute(select(Account).filter_by(id=uid).with_for_update()
+                      .execution_options(populate_existing=True)).scalar_one()
+
+
+def get_db():
+    with SessionLocal() as db:
+        yield db
+
+
+def init_db():
+    from . import billing  # noqa: F401 — register ledger tables
+    if MODE == "local":
+        Base.metadata.create_all(engine)
+    else:
+        # Migrations, including RLS and revokes, must be applied before startup.
+        with engine.connect() as conn:
+            private = set(conn.scalars(text("""
+                SELECT relname FROM pg_class
+                WHERE relnamespace = 'public'::regnamespace AND relrowsecurity
+                AND NOT has_table_privilege('authenticated', oid, 'SELECT,INSERT,UPDATE,DELETE')
+                AND NOT has_table_privilege('anon', oid, 'SELECT,INSERT,UPDATE,DELETE')
+            """)))
+            if set(Base.metadata.tables) - private:
+                raise RuntimeError("Missing or exposed private tables. Apply Supabase migrations.")
+            for table in Base.metadata.sorted_tables:
+                conn.execute(select(table).limit(0))

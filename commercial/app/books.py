@@ -1,0 +1,445 @@
+"""Private library and account-serialized, per-chapter conversion queue."""
+import json
+import logging
+import re
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, UploadFile
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from . import billing, media, storage
+from .auth import current, media_reader
+from .db import (Account, Book as Record, Cleanup, Generation, Job, SessionLocal,
+                 get_db, lock_account, now, uid)
+
+router = APIRouter()
+DB = Annotated[Session, Depends(get_db)]
+Reader = Annotated[Account, Depends(current)]
+MediaReader = Annotated[Account, Depends(media_reader)]
+MAX_UPLOAD = 32 * 1024 * 1024
+LEASE = 900
+log = logging.getLogger(__name__)
+
+
+class Preferences(BaseModel):
+    speed: float = Field(ge=0.5, le=3)
+    font: float = Field(ge=10, le=48)
+    theme: Literal["light", "dark"]
+
+
+class Bookmark(BaseModel):
+    chapter: int = Field(ge=0)
+    position: float = Field(ge=0, allow_inf_nan=False)
+
+
+class State(Bookmark):
+    favorite: bool
+    bookmarks: list[Bookmark] = Field(max_length=1000)
+
+
+class Voice(BaseModel):
+    id: str
+    label: str
+    lang: str
+
+
+class Preview(BaseModel):
+    chapter: int = Field(ge=0)
+    voice: str
+
+
+class Convert(BaseModel):
+    voice: str
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+
+
+class Chapter(BaseModel):
+    title: str
+    characters: int
+    duration: float
+    ready: bool
+    voice: str | None = None
+
+
+class Book(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    title: str
+    author: str
+    cover: bool
+    status: Literal["draft", "queued", "running", "ready", "failed"]
+    error: str | None
+    progress: int
+    eta: int | None
+    voice: str | None
+    chapters: list[Chapter]
+    state: State
+
+
+class Text(BaseModel):
+    text: str
+
+
+def _binary(mime):
+    return {"content": {mime: {"schema": {"type": "string", "format": "binary"}}}}
+
+
+MP3 = _binary("audio/mpeg")
+
+
+def _active(user):
+    if user.expires_at <= now():
+        raise HTTPException(402, "Abonnement inactif.")
+
+
+def _book(db, user, id):
+    book = db.scalar(select(Record).filter_by(id=id, user_id=user.id))
+    if not book:
+        raise HTTPException(404, "Livre introuvable.")
+    return book
+
+
+def _chapter(book, index):
+    if not 0 <= index < len(book.chapters):
+        raise HTTPException(404, "Chapitre introuvable.")
+    return book.chapters[index]
+
+
+def _prefix(book):
+    return f"{book.user_id}/{book.id}/"
+
+
+def _texts(book):
+    return json.loads(storage.read(_prefix(book) + "texts.json"))
+
+
+def _check_voice(voice):
+    if not any(item["id"] == voice for item in media.voices()):
+        raise HTTPException(422, "Voix indisponible.")
+
+
+def _clean():
+    # Object names are unique and never reused. Committed removals are retryable.
+    with SessionLocal() as db:
+        tasks = db.scalars(select(Cleanup).where(Cleanup.due <= now())
+                           .order_by(Cleanup.due).limit(50).with_for_update(skip_locked=True))
+        for task in tasks:
+            try:
+                if task.key.endswith("/"):
+                    storage.delete_prefix(task.key)
+                else:
+                    storage.delete(task.key)
+            except Exception:
+                task.due = now() + 60
+                log.warning("Storage removal delayed")
+            else:
+                db.delete(task)
+        db.commit()
+
+
+def _publish(db, staged):
+    # A worker may have reclaimed an expired staging record while the PUT was in flight.
+    claimed = db.execute(delete(Cleanup).where(Cleanup.key == staged.key,
+                                                Cleanup.due > now()))
+    if claimed.rowcount != 1:
+        raise HTTPException(503, "Enregistrement expiré.")
+
+
+@router.put("/preferences")
+def preferences(data: Preferences, db: DB, user: Reader) -> Preferences:
+    lock_account(db, user.id).prefs = data.model_dump()
+    db.commit()
+    return data
+
+
+@router.get("/voices")
+def voices(user: Reader) -> list[Voice]:
+    return media.voices()
+
+
+@router.get("/books")
+def library(db: DB, user: Reader) -> list[Book]:
+    return db.scalars(select(Record).filter_by(user_id=user.id)
+                      .order_by(Record.last_read.desc(), Record.id)).all()
+
+
+@router.get("/books/{id}")
+def details(id: str, db: DB, user: Reader) -> Book:
+    return _book(db, user, id)
+
+
+@router.post("/books")
+def upload(file: UploadFile, db: DB, user: Reader) -> Book:
+    _active(user)
+    data = file.file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "Le fichier dépasse 32 Mio.")
+    try:
+        parsed = media.parse_epub(data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    chapters = parsed["chapters"]
+    raw = json.dumps([c["text"] for c in chapters], ensure_ascii=False).encode()
+    cover = parsed["cover"]
+    book = Record(id=uid(), user_id=user.id, title=parsed["title"], author=parsed["author"],
+                  size=len(raw) + len(cover or b""), cover=bool(cover), chapters=[
+                      dict(title=c["title"], characters=len(c["text"]), duration=0, ready=False)
+                      for c in chapters])
+    prefix = _prefix(book)
+    staged = Cleanup(key=prefix, due=now() + LEASE)
+    db.add(staged)
+    db.commit()
+    try:
+        storage.put(prefix + "texts.json", raw, "application/json")
+        if cover:
+            storage.put(prefix + "cover.jpg", cover, "image/jpeg")
+        _active(lock_account(db, user.id))
+        db.add(book)
+        _publish(db, staged)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        pending = db.get(Cleanup, prefix)
+        if pending:
+            pending.due = now()
+            db.commit()
+            _clean()
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(503, "Enregistrement impossible.") from None
+    return book
+
+
+def _remove(db, user, book):
+    job = db.scalar(select(Job).filter_by(book_id=book.id))
+    if job:
+        billing.settle(db, user, job.id, job.used)
+        db.delete(job)
+        db.flush()
+    db.add(Cleanup(key=_prefix(book)))
+    db.delete(book)
+
+
+def purge_user(db, user):
+    for book in db.scalars(select(Record).filter_by(user_id=user.id)).all():
+        _remove(db, user, book)
+
+
+@router.delete("/books/{id}", status_code=204)
+def remove(id: str, db: DB, user: Reader):
+    user = lock_account(db, user.id)
+    _remove(db, user, _book(db, user, id))
+    db.commit()
+    _clean()
+
+
+@router.put("/books/{id}/state")
+def save_state(id: str, data: State, db: DB, user: Reader) -> Book:
+    user = lock_account(db, user.id)
+    _active(user)
+    book = _book(db, user, id)
+    for position in [data, *data.bookmarks]:
+        _chapter(book, position.chapter)
+    book.last_read = now()
+    book.state = data.model_dump()
+    db.commit()
+    return book
+
+
+@router.get("/books/{id}/chapters/{index}/text")
+def text(id: str, index: int, db: DB, user: Reader) -> Text:
+    _active(user)
+    book = _book(db, user, id)
+    _chapter(book, index)
+    return Text(text=_texts(book)[index])
+
+
+@router.get("/books/{id}/cover", response_class=Response, responses={200: _binary("image/jpeg")})
+def cover(id: str, db: DB, user: MediaReader):
+    _active(user)
+    book = _book(db, user, id)
+    if not book.cover:
+        raise HTTPException(404, "Couverture absente.")
+    return Response(storage.read(_prefix(book) + "cover.jpg"), media_type="image/jpeg")
+
+
+@router.get("/books/{id}/chapters/{index}/audio", response_class=Response,
+            responses={200: MP3, 206: MP3, 416: {"description": "Plage invalide"}})
+def audio(id: str, index: int, db: DB, user: MediaReader,
+          byte_range: str | None = Header(None, alias="Range")):
+    _active(user)
+    book = _book(db, user, id)
+    chapter = _chapter(book, index)
+    if not chapter["ready"]:
+        raise HTTPException(404, "Audio indisponible.")
+    raw = storage.read(_prefix(book) + chapter["file"])
+    headers = {"Accept-Ranges": "bytes"}
+    if not byte_range:
+        return Response(raw, media_type="audio/mpeg", headers=headers)
+    size = len(raw)
+    match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", byte_range)
+    start, end = match.groups() if match else ("", "")
+    if start:
+        first, last = int(start), min(int(end) if end else size - 1, size - 1)
+    else:
+        first, last = max(0, size - int(end or 0)), size - 1
+    if first > last:
+        headers["Content-Range"] = f"bytes */{size}"
+        return Response(status_code=416, headers=headers)
+    headers["Content-Range"] = f"bytes {first}-{last}/{size}"
+    return Response(raw[first:last + 1], 206, headers, media_type="audio/mpeg")
+
+
+@router.post("/books/{id}/preview", response_class=Response, responses={200: MP3})
+def preview(id: str, data: Preview, db: DB, user: Reader):
+    _check_voice(data.voice)
+    user = lock_account(db, user.id)
+    _active(user)
+    book = _book(db, user, id)
+    _chapter(book, data.chapter)
+    recent = [t for t in user.previews if t > now() - 3600]
+    if len(recent) >= 10:
+        raise HTTPException(429, "Limite de dix extraits par heure atteinte.")
+    user.previews = recent + [now()]
+    db.commit()
+    excerpt = _texts(book)[data.chapter][:430]
+    try:
+        raw = media.synthesize(excerpt, data.voice)
+    except Exception:
+        raise HTTPException(503, "Extrait indisponible.") from None
+    db.add(Generation(user_id=user.id, characters=len(excerpt)))
+    db.commit()
+    return Response(raw, media_type="audio/mpeg")
+
+
+@router.post("/books/{id}/convert")
+def convert(id: str, data: Convert, db: DB, user: Reader) -> Book:
+    _check_voice(data.voice)
+    user = lock_account(db, user.id)
+    _active(user)
+    book = _book(db, user, id)
+    if not data.start <= data.end < len(book.chapters):
+        raise HTTPException(422, "Choisissez une plage de chapitres valide.")
+    pending = [i for i in range(data.start, data.end + 1)
+               if book.chapters[i].get("voice") != data.voice]
+    if book.status in {"running", "queued"}:
+        job = db.scalar(select(Job).filter_by(book_id=id))
+        if book.voice == data.voice and job.pending == pending:
+            return book
+        raise HTTPException(409, "Conversion déjà en cours.")
+    if not pending:
+        return book
+    total = sum(book.chapters[i]["characters"] for i in pending)
+    job = Job(id=uid(), book_id=id, user_id=user.id, pending=pending, total=total)
+    billing.reserve(db, user, job.id, total)
+    db.add(job)
+    book.voice, book.status, book.progress = data.voice, "queued", 0
+    book.eta = book.error = None
+    db.commit()
+    return book
+
+
+def usage(db, since: int):
+    chars = dict(db.execute(select(Generation.user_id, func.sum(Generation.characters))
+                            .where(Generation.created >= since).group_by(Generation.user_id)).all())
+    sizes = dict(db.execute(select(Record.user_id, func.sum(Record.size))
+                            .group_by(Record.user_id)).all())
+    return [dict(user_id=k, characters=int(chars.get(k, 0)), bytes=int(sizes.get(k, 0)),
+                 cost_eur=None) for k in chars.keys() | sizes.keys()]
+
+
+def _claim():
+    with SessionLocal() as db:
+        candidates = db.execute(select(Job.id, Job.user_id).where(Job.expires <= now())
+                                .order_by(Job.created).limit(10)).all()
+        for key, owner in candidates:
+            lock_account(db, owner)
+            job = db.get(Job, key)
+            if job and job.expires <= now():
+                book = db.get(Record, job.book_id)
+                job.lease, job.expires = uid(), now() + LEASE
+                book.status = "running"
+                db.commit()
+                return job, book
+            db.rollback()
+    return None
+
+
+def _finish(db, user, job, book, success):
+    billing.settle(db, user, job.id, job.used)
+    book.status = "ready" if success else "failed"
+    book.error = None if success else "Conversion interrompue. Réessayez les chapitres manquants."
+    book.eta = None
+    billing.notify(db, user, "ready" if success else "incident", job.id)
+    db.delete(job)
+
+
+def _chapter_done(claim, index, audio, duration, started, previous):
+    # Stage output under a unique name. Stale workers cannot overwrite a retry.
+    filename = uid() + ".mp3"
+    key = f"{claim.user_id}/{claim.book_id}/{filename}"
+    with SessionLocal() as db:
+        staged = Cleanup(key=key, due=now() + LEASE)
+        db.add(staged)
+        db.commit()
+        try:
+            storage.put(key, audio, "audio/mpeg")
+        except Exception:
+            staged.due = now()
+            db.commit()
+            raise
+        user = lock_account(db, claim.user_id)
+        job = db.get(Job, claim.id)
+        if not job or job.lease != claim.lease:
+            staged.due = now()
+            db.commit()
+            return False
+        book = db.get(Record, job.book_id)
+        old = book.chapters[index]
+        if old.get("file"):
+            db.add(Cleanup(key=_prefix(book) + old["file"]))
+        chapters = list(book.chapters)
+        chapters[index] = dict(old, ready=True, file=filename, size=len(audio),
+                               duration=duration, voice=book.voice)
+        book.chapters = chapters
+        book.size += len(audio) - old.get("size", 0)
+        _publish(db, staged)
+        db.add(Generation(user_id=user.id, characters=old["characters"]))
+        job.used += old["characters"]
+        job.pending = job.pending[1:]
+        job.expires = now() + LEASE
+        book.progress = job.used * 100 // job.total
+        if not job.pending:
+            _finish(db, user, job, book, True)
+        else:
+            book.eta = max(1, (now() - started) * (job.total - job.used) // (job.used - previous))
+        db.commit()
+        return True
+
+
+def run_job() -> bool:
+    _clean()
+    claimed = _claim()
+    if not claimed:
+        return False
+    claim, book = claimed
+    started = now()
+    try:
+        texts = _texts(book)
+        for index in claim.pending:
+            data = media.synthesize(texts[index], book.voice)
+            if not _chapter_done(claim, index, data, media.duration(data), started, claim.used):
+                break
+    except Exception:
+        log.warning("Chapter conversion interrupted")
+        with SessionLocal() as db:
+            user = lock_account(db, claim.user_id)
+            job = db.get(Job, claim.id)
+            if job and job.lease == claim.lease:
+                _finish(db, user, job, db.get(Record, job.book_id), False)
+                db.commit()
+    _clean()
+    return True
