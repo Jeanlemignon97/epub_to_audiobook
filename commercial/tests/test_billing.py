@@ -15,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import billing as b, books
 from app.auth import LOCAL_ID
+from app.db import Book, Cleanup
 
 
 @pytest.fixture
@@ -137,10 +138,14 @@ def test_webhook_and_checkout(store, monkeypatch):
     db.commit()
     app = FastAPI()
     app.include_router(b.router)
+    assert "/webhooks/stripe" not in app.openapi()["paths"]
     app.dependency_overrides[b.get_db] = lambda: db
     ts = int(time.time())
+    subscription = SimpleNamespace(status="active", cancel_at_period_end=True, cancel_at=None)
+    monkeypatch.setattr(b.stripe.Subscription, "retrieve", lambda *args, **kw: subscription)
     monkeypatch.setattr(b.stripe.checkout.Session, "create", lambda **kw: SimpleNamespace(
-        url="https://checkout.stripe.com/test", id="cs_test_1", expires_at=ts + 86400))
+        url="https://checkout.stripe.com/test", id="cs_test_1", expires_at=ts + 86400,
+        currency="eur", amount_total=1699))
     with TestClient(app) as client:
         def send(kind, obj, live=False, invalid=False):
             payload = json.dumps(dict(type=kind, created=ts, data={"object": obj}, livemode=live))
@@ -157,16 +162,34 @@ def test_webhook_and_checkout(store, monkeypatch):
         assert send("invoice.paid", invoice, invalid=True) == 400
         assert send("invoice.paid", invoice, live=True) == 400
         assert user.expires_at == 0
+        sub = dict(id="sub_a", customer="cus_a")
+        assert send("customer.subscription.updated", sub) == 200
         for _ in range(2):
             assert send("invoice.paid", invoice) == 200
-        assert user.subscription_id == "sub_a"
+        assert user.subscription_id == "sub_a" and user.cancel_pending
+        subscription.cancel_at_period_end = False
+        assert send("customer.subscription.updated", sub) == 200
+        assert not user.cancel_pending
+        subscription.cancel_at = ts + 60 * b.DAY
+        assert send("customer.subscription.updated", sub) == 200
+        assert user.cancel_pending
+        renewal = json.loads(json.dumps(invoice))
+        renewal.update(id="in_2", billing_reason="subscription_cycle")
+        renewal["lines"]["data"][0]["period"]["end"] = ts + 60 * b.DAY
+        assert send("invoice.paid", renewal) == 200
+        assert user.cancel_pending and user.expires_at == subscription.cancel_at
+        assert send("invoice.payment_failed", renewal) == 200
+        assert not db.scalar(select(b.Message).where(b.Message.kind == "failed"))
+        assert send("invoice.paid", invoice) == 200
+        assert user.cancel_pending and user.expires_at == subscription.cancel_at
         order = purchase("800")
         assert b.checkout(order, user, db).url == b.checkout(order, user, db).url
         session = dict(id="cs_test_1", customer="cus_a", currency="eur",
                        mode="payment", payment_status="paid", amount_total=1699)
         for _ in range(2):
             assert send("checkout.session.completed", session) == 200
-        assert send("customer.subscription.deleted", dict(id="sub_a", customer="cus_a")) == 200
+        assert db.scalar(select(b.Order.expires)) == 0
+        assert send("customer.subscription.deleted", sub) == 200
         assert user.cancel_pending and b.balance(db, user)["available"] == 1200000
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_invalid")
     with pytest.raises(RuntimeError):
@@ -197,20 +220,84 @@ def test_mail_retry(store, monkeypatch, provider):
     assert db.scalar(select(b.Message)).due is None
 
 
-@pytest.mark.parametrize("days,expected_purges", [(119, 0), (120, 1)])
-def test_reactivation_before_next_cleanup(store, monkeypatch, days, expected_purges):
+@pytest.mark.parametrize("days,purged", [(119, False), (120, True), (130, True)])
+def test_reactivation_before_next_cleanup(store, monkeypatch, days, purged):
     db, user = store
     b.ensure_account(db, user)
     b.checkout(purchase(), user, db)
     b.reserve(db, user, "pending", 405000)
+    book = Book(user_id=user.id, title="Livre", author="Auteur", cover=False,
+                chapters=[], size=101)
+    db.add(book)
     db.commit()
     ts = user.expires_at + days * b.DAY
-    purged = []
-    monkeypatch.setattr(books, "purge_user", lambda db, u: purged.append(u.id))
     monkeypatch.setattr(b, "now", lambda: ts)
     b.checkout(purchase("essential"), user, db)
     b.settle(db, user, "pending", 20)
     db.commit()
     b.maintenance()
-    assert len(purged) == expected_purges
+    assert (db.get(Book, book.id) is None) is purged
+    assert (db.get(Cleanup, f"{user.id}/{book.id}/") is not None) is purged
     assert b.balance(db, user) == dict(monthly=400000, packs=200000, available=600000)
+
+
+@pytest.mark.parametrize("product", ["200", "essential"])
+def test_open_checkout_reused_across_concurrent_requests(store, monkeypatch, product):
+    db, user = store
+    cloud(monkeypatch)
+    if product != "essential":
+        user.customer_id = "cus_a"
+        user.expires_at = b.now() + b.DAY
+        db.commit()
+    issued = []
+    monkeypatch.setattr(b.stripe.Customer, "create", lambda **kw: SimpleNamespace(id="cus_a"))
+
+    def issue(**kwargs):
+        issued.append(kwargs)
+        return SimpleNamespace(id=f"cs_test_{len(issued)}", url=f"https://example.test/{len(issued)}",
+                               currency="eur", amount_total=b.PRICES[product],
+                               expires_at=b.now() + b.DAY)
+
+    monkeypatch.setattr(b.stripe.checkout.Session, "create", issue)
+
+    def start(body):
+        with b.SessionLocal() as writer:
+            return b.checkout(body, writer.get(b.Account, LOCAL_ID), writer).url
+
+    requests = [purchase(product), purchase(product)]
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(start, requests)) == ["https://example.test/1"] * 2
+    assert len(issued) == 1
+    assert issued[0]["api_key"].startswith("sk_test_")
+    future = b.now() + 2 * b.DAY
+    monkeypatch.setattr(b, "now", lambda: future)
+    assert [start(r) for r in requests] == ["https://example.test/1"] * 2
+    assert len(issued) == 1
+
+
+def test_pending_invoice_prevents_second_subscription(store, monkeypatch):
+    db, user = store
+    cloud(monkeypatch)
+    user.customer_id = "cus_a"
+    db.commit()
+    monkeypatch.setattr(b.stripe.Subscription, "list", lambda **kw: SimpleNamespace(
+        has_more=False, data=[SimpleNamespace(status="active")]))
+    with pytest.raises(HTTPException) as exc:
+        b.checkout(purchase("essential"), user, db)
+    assert exc.value.status_code == 409
+    assert not db.scalar(select(b.Order))
+
+
+@pytest.mark.parametrize("amount,live", [(1, False), (499, True)])
+def test_bad_checkout_never_redirects(store, monkeypatch, amount, live):
+    db, user = store
+    cloud(monkeypatch)
+    user.customer_id = "cus_a"
+    user.expires_at = b.now() + b.DAY
+    db.commit()
+    monkeypatch.setattr(b.stripe.checkout.Session, "create", lambda **kw: SimpleNamespace(
+        currency="eur", amount_total=amount, livemode=live))
+    with pytest.raises(HTTPException) as exc:
+        b.checkout(purchase(), user, db)
+    assert exc.value.status_code == 502
+    assert not db.scalar(select(b.Order))

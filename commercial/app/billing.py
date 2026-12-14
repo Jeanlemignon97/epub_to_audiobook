@@ -118,13 +118,14 @@ def purge_if_due(db, user, ts):
 
     if user.expires_at and ts >= user.expires_at + 120 * DAY:
         term = db.scalar(select(Credit).filter_by(
-            user_id=user.id, product="essential", expires=user.expires_at, purged=False))
-        if term:
+            user_id=user.id, product="essential", expires=user.expires_at))
+        if not term or not term.purged:
             purge_user(db, user)
+        if term:
             term.purged = True
 
 
-def grant(db, user, product, receipt, purchased, period_end=None):
+def grant(db, user, product, receipt, purchased, period_end=None, *, cancel_pending=False):
     if db.scalar(select(Credit.id).where(Credit.receipt == receipt)):
         return
     if product == "essential":
@@ -133,8 +134,11 @@ def grant(db, user, product, receipt, purchased, period_end=None):
         if period_end > user.expires_at:
             purge_if_due(db, user, purchased)
             user.expires_at = period_end
-            user.cancel_pending = False
-        amount = MONTHLY
+            user.cancel_pending = cancel_pending
+        # A second receipt for the same term must not double the quota.
+        same_period = db.scalar(select(Credit.id).filter_by(
+            user_id=user.id, product="essential", expires=period_end))
+        amount = 0 if same_period else MONTHLY
     else:
         period_end = anniversary(purchased)
         amount = int(product) * 1000
@@ -239,14 +243,17 @@ def account(user: Account = Depends(current), db: Session = Depends(get_db)) -> 
 
 
 def stripe_call(fn, *args, **kwargs):
-    check_config()
-    key = os.environ["STRIPE_SECRET_KEY"]
+    key = os.getenv("STRIPE_SECRET_KEY", "")
     if local() or not key.startswith("sk_test_"):
         raise HTTPException(503, "Paiement test indisponible.")
+    check_config()
     try:
-        return fn(*args, api_key=key, **kwargs)
+        result = fn(*args, api_key=key, **kwargs)
     except stripe.StripeError as error:
         raise HTTPException(502, "Stripe indisponible. Réessayez.") from error
+    if getattr(result, "livemode", False):
+        raise HTTPException(502, "Réponse Stripe hors mode test.")
+    return result
 
 
 def return_url():
@@ -275,15 +282,21 @@ def checkout(body: Purchase, user: Account = Depends(current),
     if local():
         grant(db, user, product, key, ts, ts + 30 * DAY if subscription else None)
     else:
-        if subscription:
-            pending = db.scalar(select(Order).where(
-                Order.user_id == user.id, Order.product == product, Order.expires > ts))
-            if pending:
-                return Redirect(url=pending.url)
-            if user.subscription_id:
-                previous = stripe_call(stripe.Subscription.retrieve, user.subscription_id)
-                if previous.status not in {"canceled", "incomplete_expired"}:
-                    raise HTTPException(409, "Consultez votre abonnement dans le portail.")
+        pending = db.scalar(select(Order).where(
+            Order.user_id == user.id, Order.product == product, Order.expires > ts))
+        if pending:
+            # A second click can have a different UUID. Bind it to the same URL
+            # for retries but only the original row tracks the open session.
+            order.url = pending.url
+            db.add(order)
+            db.commit()
+            return Redirect(url=order.url)
+        if subscription and user.customer_id:
+            # A payment may already exist even if its invoice webhook is late.
+            previous = stripe_call(stripe.Subscription.list, customer=user.customer_id, limit=100)
+            if previous.has_more or any(s.status not in {"canceled", "incomplete_expired"}
+                                        for s in previous.data):
+                raise HTTPException(409, "Consultez votre abonnement dans le portail.")
         if not user.customer_id:
             user.customer_id = stripe_call(
                 stripe.Customer.create, email=user.email,
@@ -292,8 +305,11 @@ def checkout(body: Purchase, user: Account = Depends(current),
             stripe.checkout.Session.create, customer=user.customer_id,
             mode="subscription" if subscription else "payment",
             payment_method_types=["card"], idempotency_key=key,
+            adaptive_pricing={"enabled": False},
             line_items=[dict(price=os.environ["STRIPE_PRICE_" + product.upper()], quantity=1)],
             success_url=return_url(), cancel_url=return_url())
+        if session.currency != "eur" or session.amount_total != PRICES[product]:
+            raise HTTPException(502, "Tarif Stripe invalide.")
         order.session_id = session.id
         order.url = session.url
         order.expires = session.expires_at
@@ -318,6 +334,12 @@ def portal(user: Account = Depends(current), db: Session = Depends(get_db)) -> R
     return Redirect(url=session.url)
 
 
+def cancellation_status(sub_id):
+    subscription = stripe_call(stripe.Subscription.retrieve, sub_id)
+    return bool(subscription.cancel_at_period_end or subscription.cancel_at
+                or subscription.status == "canceled")
+
+
 def process_event(db, event):
     obj = event["data"]["object"]
     kind = event["type"]
@@ -334,6 +356,7 @@ def process_event(db, event):
         if (order and order.product != "essential" and obj["payment_status"] == "paid"
                 and obj["amount_total"] == PRICES[order.product] and obj["currency"] == "eur"):
             grant(db, user, order.product, obj["id"], event["created"])
+            order.expires = 0
     elif kind == "invoice.paid":
         lines = obj["lines"]["data"]
         if (len(lines) != 1 or obj["currency"] != "eur" or obj["status"] != "paid"
@@ -345,12 +368,17 @@ def process_event(db, event):
             return
         sub = obj["parent"]["subscription_details"]["subscription"]
         end = line["period"]["end"]
-        if end > user.expires_at:
+        advancing = end > user.expires_at
+        # The update/deletion webhook can precede even the first invoice.
+        pending = cancellation_status(sub) if advancing else False
+        grant(db, user, "essential", obj["id"], obj["status_transitions"]["paid_at"],
+              end, cancel_pending=pending)
+        if advancing:
             user.subscription_id = sub
-        grant(db, user, "essential", obj["id"], obj["status_transitions"]["paid_at"], end)
     elif kind == "invoice.payment_failed":
         sub = ((obj.get("parent") or {}).get("subscription_details") or {}).get("subscription")
-        if sub and sub == user.subscription_id:
+        if (sub and sub == user.subscription_id
+                and not db.scalar(select(Credit.id).filter_by(receipt=obj["id"]))):
             notify(db, user, "failed", obj["id"])
     elif (kind in {"customer.subscription.updated", "customer.subscription.deleted"}
           and obj["id"] == user.subscription_id):
@@ -358,12 +386,11 @@ def process_event(db, event):
         if kind == "customer.subscription.deleted":
             user.cancel_pending = True
         else:
-            sub = stripe_call(stripe.Subscription.retrieve, obj["id"])
-            user.cancel_pending = bool(sub.cancel_at_period_end or sub.cancel_at)
+            user.cancel_pending = cancellation_status(obj["id"])
     db.commit()
 
 
-@router.post("/webhooks/stripe")
+@router.post("/webhooks/stripe", include_in_schema=False)
 async def webhook(request: Request, db: Session = Depends(get_db)) -> dict[str, bool]:
     import json
     from starlette.concurrency import run_in_threadpool
