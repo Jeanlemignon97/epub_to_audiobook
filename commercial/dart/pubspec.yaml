@@ -1,0 +1,9 @@
+name: reader_api
+description: Client Dart de la bibliothèque privée.
+publish_to: none
+environment:
+  sdk: ^3.8.0
+dependencies:
+  http: 1.6.0
+dev_dependencies:
+  test: 1.29.0
