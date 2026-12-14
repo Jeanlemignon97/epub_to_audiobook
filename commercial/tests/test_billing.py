@@ -1,0 +1,216 @@
+import hmac
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+from app import billing as b, books
+from app.auth import LOCAL_ID
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'ledger.db'}")
+    b.Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(b, "SessionLocal", factory)
+    monkeypatch.setenv("MODE", "local")
+    with factory() as db:
+        user = b.Account(id=LOCAL_ID, email="a@example.test")
+        db.add(user)
+        db.commit()
+        yield db, user
+    engine.dispose()
+
+
+def purchase(product="200"):
+    return b.Purchase(product=product, request_id=uuid4())
+
+
+def test_fifo_partial_refund_and_renew(store, monkeypatch):
+    db, user = store
+    b.ensure_account(db, user)
+    b.ensure_account(db, user)
+    order = purchase()
+    b.checkout(order, user, db)
+    b.checkout(order, user, db)
+    b.checkout(purchase("400"), user, db)
+    with pytest.raises(HTTPException):
+        b.checkout(b.Purchase(product="400", request_id=order.request_id), user, db)
+    with pytest.raises(HTTPException):
+        b.reserve(db, user, "too big", 1_000_001)
+    assert b.balance(db, user)["available"] == 1_000_000
+    for _ in range(2):
+        b.reserve(db, user, "j", 900_000)
+    assert b.balance(db, user)["available"] == 100_000
+    for _ in range(2):
+        b.settle(db, user, "j", 500_000)
+    assert list(db.scalars(select(b.Credit.remaining).order_by(b.Credit.id))) == [0, 100000, 400000]
+    b.portal(user, db)
+    assert user.cancel_pending and b.balance(db, user)["available"] == 500000
+    expires = user.expires_at
+    monkeypatch.setattr(b, "now", lambda: expires)
+    with pytest.raises(HTTPException):
+        b.checkout(purchase(), user, db)
+    with pytest.raises(HTTPException):
+        b.reserve(db, user, "paused", 10)
+    assert b.balance(db, user) == dict(monthly=0, packs=500000, available=0)
+    b.checkout(purchase("essential"), user, db)
+    assert not user.cancel_pending and b.balance(db, user)["available"] == 900000
+    monkeypatch.setattr(b, "now", lambda: expires + 366 * b.DAY)
+    assert b.balance(db, user)["packs"] == 0
+    feb = datetime(2024, 2, 29, 13, tzinfo=UTC)
+    assert b.anniversary(feb.timestamp()) == feb.replace(year=2025, day=28).timestamp()
+
+
+def test_simultaneous_reservations_cannot_overspend(store):
+    db, user = store
+    b.ensure_account(db, user)
+    db.commit()
+
+    def attempt(job):
+        with b.SessionLocal.begin() as writer:
+            account = b.lock_account(writer, LOCAL_ID)
+            try:
+                b.reserve(writer, account, job, 300000)
+                return 200
+            except HTTPException as error:
+                return error.status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(attempt, ["first", "second"])) == [200, 402]
+    assert b.balance(db, user)["monthly"] == 100000
+
+
+def test_reminders_and_purge(store, monkeypatch):
+    db, user = store
+    b.ensure_account(db, user)
+    db.commit()
+    purged = []
+    monkeypatch.setattr(books, "purge_user", lambda db, u: purged.append(u.id))
+    for day in [90, 90, 113, 120, 121]:
+        monkeypatch.setattr(b, "now", lambda: user.expires_at + day * b.DAY)
+        b.maintenance()
+    assert sorted(db.scalars(select(b.Message.kind))) == ["last", "payment", "reminder"]
+    assert purged == [LOCAL_ID]
+    assert db.scalar(select(b.Credit.cents)) == 1499
+
+
+@pytest.mark.parametrize("count,margin", [(21, 5.94), (22, 6.01), (25, 6.19)])
+def test_budget(store, monkeypatch, count, margin):
+    db, user = store
+    monkeypatch.setattr(books, "usage", lambda db, ts: [], raising=False)
+    b.ensure_account(db, user)
+    for _ in range(count - 1):
+        db.add(b.Account(id=str(uuid4()), email="b@example.test", expires_at=user.expires_at))
+    status = b.admin(user, db)
+    assert status.margin_eur == margin
+    assert status.alert == (count < 22)
+    assert LOCAL_ID not in str(status) and "example.test" not in str(status)
+    assert status.voice_eur == round(2.2 * count, 2)
+    with pytest.raises(HTTPException):
+        b.admin(b.Account(id=str(uuid4())), db)
+
+
+def cloud(monkeypatch):
+    for k, v in dict(MODE="cloud", APP_URL="https://example.test",
+                     MAIL_FROM="a@example.test", MAIL_PROVIDER="brevo", MAIL_API_KEY="test",
+                     STRIPE_SECRET_KEY="sk_test_key", STRIPE_WEBHOOK_SECRET="whsec_key").items():
+        monkeypatch.setenv(k, v)
+    for product in b.PRICES:
+        monkeypatch.setenv("STRIPE_PRICE_" + product.upper(), "price_" + product)
+
+
+def test_webhook_and_checkout(store, monkeypatch):
+    db, user = store
+    cloud(monkeypatch)
+    user.customer_id = "cus_a"
+    db.commit()
+    app = FastAPI()
+    app.include_router(b.router)
+    app.dependency_overrides[b.get_db] = lambda: db
+    ts = int(time.time())
+    monkeypatch.setattr(b.stripe.checkout.Session, "create", lambda **kw: SimpleNamespace(
+        url="https://checkout.stripe.com/test", id="cs_test_1", expires_at=ts + 86400))
+    with TestClient(app) as client:
+        def send(kind, obj, live=False, invalid=False):
+            payload = json.dumps(dict(type=kind, created=ts, data={"object": obj}, livemode=live))
+            digest = hmac.new(b"whsec_key", f"{ts}.{payload}".encode(), "sha256").hexdigest()
+            return client.post("/webhooks/stripe", content=payload, headers={
+                "stripe-signature": f"t={ts},v1={'bad' if invalid else digest}"}).status_code
+
+        invoice = dict(id="in_1", customer="cus_a", currency="eur", amount_paid=1499,
+                       status="paid", billing_reason="subscription_create",
+                       status_transitions=dict(paid_at=ts),
+                       parent={"subscription_details": {"subscription": "sub_a"}},
+                       lines={"data": [{"period": {"end": ts + 30 * b.DAY},
+                                        "pricing": {"price_details": {"price": "price_essential"}}}]})
+        assert send("invoice.paid", invoice, invalid=True) == 400
+        assert send("invoice.paid", invoice, live=True) == 400
+        assert user.expires_at == 0
+        for _ in range(2):
+            assert send("invoice.paid", invoice) == 200
+        assert user.subscription_id == "sub_a"
+        order = purchase("800")
+        assert b.checkout(order, user, db).url == b.checkout(order, user, db).url
+        session = dict(id="cs_test_1", customer="cus_a", currency="eur",
+                       mode="payment", payment_status="paid", amount_total=1699)
+        for _ in range(2):
+            assert send("checkout.session.completed", session) == 200
+        assert send("customer.subscription.deleted", dict(id="sub_a", customer="cus_a")) == 200
+        assert user.cancel_pending and b.balance(db, user)["available"] == 1200000
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_invalid")
+    with pytest.raises(RuntimeError):
+        b.check_config()
+
+
+@pytest.mark.parametrize("provider", ["brevo", "resend"])
+def test_mail_retry(store, monkeypatch, provider):
+    db, user = store
+    cloud(monkeypatch)
+    monkeypatch.setenv("MAIL_PROVIDER", provider)
+    b.notify(db, user, "ready", "job")
+    db.commit()
+    sent = []
+
+    def post(url, **kwargs):
+        sent.append(kwargs)
+        return httpx.Response(503 if len(sent) == 1 else 201, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", post)
+    b.maintenance()
+    b.maintenance()
+    assert len(sent) == 1
+    future = b.now() + 200
+    monkeypatch.setattr(b, "now", lambda: future)
+    b.maintenance()
+    assert len(sent) == 2 and sent[0] == sent[1]
+    assert db.scalar(select(b.Message)).due is None
+
+
+@pytest.mark.parametrize("days,expected_purges", [(119, 0), (120, 1)])
+def test_reactivation_before_next_cleanup(store, monkeypatch, days, expected_purges):
+    db, user = store
+    b.ensure_account(db, user)
+    b.checkout(purchase(), user, db)
+    b.reserve(db, user, "pending", 405000)
+    db.commit()
+    ts = user.expires_at + days * b.DAY
+    purged = []
+    monkeypatch.setattr(books, "purge_user", lambda db, u: purged.append(u.id))
+    monkeypatch.setattr(b, "now", lambda: ts)
+    b.checkout(purchase("essential"), user, db)
+    b.settle(db, user, "pending", 20)
+    db.commit()
+    b.maintenance()
+    assert len(purged) == expected_purges
+    assert b.balance(db, user) == dict(monthly=400000, packs=200000, available=600000)
