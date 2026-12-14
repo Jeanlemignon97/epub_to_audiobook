@@ -1,0 +1,39 @@
+#!/bin/bash
+# Called only by manual private-beta deployments. Never infer the project from gcloud.
+set -euo pipefail
+cd "$(dirname "$0")"
+: "${GCP_PROJECT:?}" "${GCP_RUNTIME_ACCOUNT:?}" "${WEB_DOMAIN:?}" "${WORKER_KEY:?}"
+: "${CLOUDFLARE_API_TOKEN:?}" "${CLOUDFLARE_ACCOUNT_ID:?}" "${VITE_SUPABASE_URL:?}" "${VITE_SUPABASE_ANON_KEY:?}" "${VITE_TURNSTILE_SITE_KEY:?}"
+[[ "${#WORKER_KEY}" -ge 32 ]]
+region=europe-west1
+image="${region}-docker.pkg.dev/$GCP_PROJECT/liseo/app:${GITHUB_SHA:?}"
+# All values are referenced by name from the dedicated project's Secret Manager.
+secrets=""
+for name in APP_URL DATABASE_URL SUPABASE_URL SUPABASE_ANON_KEY ADMIN_USER_IDS BETA_USER_IDS SESSION_SECRET WORKER_KEY R2_BUCKET R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_ESSENTIAL STRIPE_PRICE_200 STRIPE_PRICE_400 STRIPE_PRICE_800 MAIL_PROVIDER MAIL_FROM MAIL_API_KEY SENTRY_DSN; do
+  secrets+="${secrets:+,}$name=liseo-$name:latest"
+done
+if [[ "${AZURE_TRIAL:-}" == 1 ]]; then
+  secrets+=',AZURE_SPEECH_KEY=liseo-AZURE_SPEECH_KEY:latest'
+fi
+common=(--project "$GCP_PROJECT" --region "$region")
+runtime=("${common[@]}" --image "$image" --service-account "$GCP_RUNTIME_ACCOUNT" --set-secrets "$secrets" --set-env-vars MODE=cloud --memory 2Gi --cpu 2)
+(cd web && VITE_LOCAL=false npm run build)
+gcloud auth configure-docker "$region-docker.pkg.dev" --quiet
+docker build --tag "$image" .
+docker push "$image"
+gcloud run jobs deploy liseo-queue "${runtime[@]}" --command python --args=-m,app.jobs --tasks 1 --max-retries 1 --task-timeout 4h
+gcloud run deploy liseo-api "${runtime[@]}" --allow-unauthenticated --concurrency 4 --max-instances 3 --timeout 5m
+origin=$(gcloud run services describe liseo-api "${common[@]}" --format='value(status.url)')
+curl --fail --silent "$origin/health"
+scheduler=(--project "$GCP_PROJECT" --location "$region")
+action=create
+if gcloud scheduler jobs describe liseo-minute "${scheduler[@]}" >/dev/null 2>&1; then action=update; fi
+gcloud scheduler jobs "$action" http liseo-minute "${scheduler[@]}" --schedule='* * * * *' \
+ --uri="https://run.googleapis.com/v2/projects/$GCP_PROJECT/locations/$region/jobs/liseo-queue:run" \
+ --http-method POST --oauth-service-account-email "$GCP_RUNTIME_ACCOUNT"
+cd web
+# Inject the Worker secret with the same deployment, without a tracked local file.
+secret_file=$(mktemp)
+trap 'rm -f "$secret_file"' EXIT
+node -e 'console.log(JSON.stringify({WORKER_KEY:process.env.WORKER_KEY}))' > "$secret_file"
+npx wrangler deploy --var "API_ORIGIN:$origin" --domain "$WEB_DOMAIN" --secrets-file "$secret_file"

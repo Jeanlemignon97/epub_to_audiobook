@@ -10,3 +10,5 @@ test-results/
 playwright-report/
 .dart_tool/
 .wrangler/
+supabase/.temp/
+*.csv

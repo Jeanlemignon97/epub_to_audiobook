@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [ ! -x .venv/bin/python ]; then python3.11 -m venv .venv; fi
+if ! .venv/bin/python -c 'from app.main import app' >/dev/null 2>&1; then
+  .venv/bin/python -m pip install -r requirements.txt
+fi
+if [ ! -d web/node_modules ]; then (cd web && npm ci); fi
+unset DATABASE_URL DATA_DIR
+export MODE=local
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8787 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+for i in {1..60}; do
+  kill -0 "$pid" || exit 1
+  if curl --silent --fail http://127.0.0.1:8787/health >/dev/null; then break; fi
+  sleep .5
+done
+cd web
+VITE_LOCAL=true LOCAL_API=http://127.0.0.1:8787 npm run dev -- --port 5173 --strictPort

@@ -164,6 +164,10 @@ def test_remote_session(client, monkeypatch):
     monkeypatch.setattr(auth.httpx, "get", get)
     assert c.get(book + "/cover").status_code == 401
     assert c.post(API + "/session", headers={"Authorization": "Bearer fake"}).status_code == 401
+    monkeypatch.setenv("BETA_USER_IDS", "")
+    monkeypatch.setenv("ADMIN_USER_IDS", "")
+    assert c.post(API + "/session", headers={"Authorization": "Bearer valid"}).status_code == 403
+    monkeypatch.setenv("BETA_USER_IDS", auth.LOCAL_ID)
     res = c.post(API + "/session", headers={"Authorization": "Bearer valid"})
     assert res.status_code == 204 and "HttpOnly" in res.headers["set-cookie"]
     assert c.get(book + "/cover").content == b"jpeg"

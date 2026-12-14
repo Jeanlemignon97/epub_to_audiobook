@@ -1,0 +1,86 @@
+name: Private audiobook V0
+on:
+  pull_request:
+    paths: ['commercial/**', '.github/workflows/commercial-v0.yml']
+  push:
+    paths: ['commercial/**', '.github/workflows/commercial-v0.yml']
+  workflow_dispatch:
+    inputs:
+      deploy_beta:
+        description: Deploy the dedicated test environment
+        type: boolean
+        default: false
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: commercial
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.1'
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.11.0'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m pytest -q
+          .venv/bin/python contract.py
+          git diff --exit-code -- openapi.json
+      - run: |
+          cd dart
+          dart pub get --enforce-lockfile
+          python3 generate.py
+          dart format --output=none --set-exit-if-changed lib test
+          dart analyze
+          dart test
+      - run: |
+          cd web
+          npm ci
+          npm run contract
+          git diff --exit-code -- src/contract.ts
+          npm run build
+          npx wrangler deploy --dry-run
+          node --test tests/worker.test.mjs
+          npx playwright install --with-deps chromium webkit
+          npm test
+  deploy:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_beta
+    environment: private-beta
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.1'
+      - run: cd web && npm ci
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - run: ./deploy
+        env:
+          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+          GCP_RUNTIME_ACCOUNT: ${{ vars.GCP_RUNTIME_ACCOUNT }}
+          WEB_DOMAIN: ${{ vars.WEB_DOMAIN }}
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WORKER_KEY: ${{ secrets.WORKER_KEY }}

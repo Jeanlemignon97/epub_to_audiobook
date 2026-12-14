@@ -49,7 +49,7 @@ def _check(key, *, prefix=False):
 
 
 def _path(key):
-    path = Path(os.getenv("DATA_DIR", "data"))
+    path = Path(os.getenv("DATA_DIR") or Path(__file__).resolve().parents[1] / "data")
     for segment in ["objects", *key.split("/")]:
         path /= segment
         if path.is_symlink():

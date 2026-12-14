@@ -1,0 +1,219 @@
+import { test, expect, type Page } from "@playwright/test";
+
+const title =
+  "La longue traversée du grand archipel et les paysages que je ne pourrai jamais oublier";
+const book = {
+  id: "a",
+  title,
+  author: "Évangéline du Pays des grandes îles",
+  status: "ready",
+  cover: false,
+  voice: "fr",
+  progress: 100,
+  state: {
+    chapter: 0,
+    position: 0,
+    favorite: true,
+    bookmarks: [{ chapter: 0, position: 12 }],
+  },
+  chapters: [
+    { title, characters: 35000, ready: true, duration: 3500, voice: "fr" },
+  ],
+};
+const account = {
+  email: "lecteur" + "gypj".repeat(16) + "@example.test",
+  admin: true,
+  local: true,
+  expires_at: 2000000000,
+  monthly: 200000,
+  packs: 90000,
+  available: 290000,
+  prefs: { speed: 1, font: 22, theme: "dark" },
+};
+const report = {
+  month: "2026-12",
+  active: 22,
+  alert: true,
+  users: [
+    {
+      id: "a6123c94f10f",
+      bytes: 1050,
+      characters: 1500000,
+      voice_eur: 11,
+      estimated: true,
+    },
+  ],
+};
+async function mock(page: Page) {
+  let populated = false;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.split("/").pop();
+    let json: unknown;
+    switch (path) {
+      case "account":
+        json = account;
+        break;
+      case "books":
+        json = populated
+          ? [
+              book,
+              {
+                ...book,
+                id: "b",
+                status: "failed",
+                error:
+                  "La conversion a été interrompue. Vérifiez votre connexion puis réessayez.",
+              },
+              { ...book, id: "c", status: "running", eta: 300 },
+            ]
+          : [];
+        break;
+      case "voices":
+        json = [{ id: "fr", label: "Français · Camille" }];
+        break;
+      case "text":
+        json = {
+          text: "Après un long voyage, ils y arrivèrent enfin. ".repeat(60),
+        };
+        break;
+      case "admin":
+        json = {
+          ...Object.fromEntries(
+            "churn churn_rate mrr_eur recharges recharges_eur characters bytes voice_eur stripe_eur social_eur fixed_eur infra_eur incidents_eur costs_eur net_eur margin_eur budget_eur"
+              .split(" ")
+              .map((k) => [k, 1521.73]),
+          ),
+          ...report,
+        };
+        break;
+      default:
+        return route.fulfill({ status: 404 });
+    }
+    await route.fulfill({ json });
+  });
+  return () => {
+    populated = true;
+  };
+}
+const sizes = [
+  [320, 640],
+  [390, 844],
+  [600, 900],
+  [1024, 1366],
+  [844, 390],
+  [1366, 1024],
+  [640, 320],
+];
+async function check(page: Page, width: number, height: number, scale: number) {
+  await page.setViewportSize({ width, height });
+  await page.evaluate((scale) => {
+    const style = document.documentElement.style;
+    style.fontSize = scale * 100 + "%";
+    style.setProperty("--safe-t", "19px");
+    style.setProperty("--safe-l", "12px");
+    style.setProperty("--safe-r", "12px");
+    style.setProperty("--safe-b", "30px");
+  }, scale);
+  const defects = await page.evaluate(() => {
+    const errors: string[] = [];
+    if (document.documentElement.scrollWidth > innerWidth + 1)
+      errors.push("document");
+    for (const el of document.querySelectorAll<HTMLElement>(
+      "button,h1,h2,h3,p,strong,dt,dd,label,a,input,select",
+    )) {
+      const r = el.getBoundingClientRect();
+      if (!r.width) continue;
+      if (r.left < 11 || r.right > innerWidth - 11)
+        errors.push("safe " + el.tagName + " " + r.left + " " + r.right);
+      if (
+        !el.matches("select,input") &&
+        ((el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0) ||
+          (el.scrollHeight > el.clientHeight + 2 && el.clientHeight > 0) ||
+          getComputedStyle(el).textOverflow === "ellipsis")
+      )
+        errors.push("clip " + el.outerHTML.slice(0, 95));
+      if (
+        el.matches("button,a,select,input:not([type=checkbox])") &&
+        (r.height < 47.9 || r.width < 47.9)
+      )
+        errors.push("target " + el.outerHTML.slice(0, 100));
+    }
+    const split = document.querySelector(".split");
+    if (
+      split &&
+      getComputedStyle(split).gridTemplateColumns.split(" ").length > 1 !==
+        innerWidth >= 840
+    )
+      errors.push("split");
+    return errors;
+  });
+  expect(defects, page.url() + " " + width + " scale " + scale).toEqual([]);
+  const last = page.locator("button:visible").last();
+  if (await last.count()) {
+    await last.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(last).toBeInViewport();
+    const box = await last.boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(height - 10);
+  }
+}
+for (const scale of [1, 1.3])
+  test("reflow, dynamic data and keyboard " + scale, async ({ page }) => {
+    test.setTimeout(180000);
+    const populate = await mock(page);
+    await page.goto("/");
+    const verify = async () => {
+      for (const [w, h] of sizes) await check(page, w, h, scale);
+    };
+    await expect(page.getByText("Ajouter un EPUB")).toBeVisible();
+    await verify();
+    populate();
+    for (const [route, marker] of [
+      ["home", "Reprendre la lecture"],
+      ["import", "Ajouter un livre"],
+      ["edit/a", "Avant de convertir"],
+      ["reader/a", "Sommaire"],
+      ["account", "Recharges facultatives"],
+      ["admin", "Marge par abonné"],
+    ]) {
+      await page.goto("/?view=" + route + "#" + route);
+      await expect(page.getByText(marker).first()).toBeVisible();
+      await verify();
+    }
+    await page.route("https://**", (r) => r.abort());
+    await page.goto("http://127.0.0.1:5183/");
+    await expect(page.getByLabel("Adresse e-mail")).toBeVisible();
+    await verify();
+    for (const [w, h] of sizes) {
+      await page.setViewportSize({ width: w, height: Math.max(260, h - 280) });
+      const input = page.getByLabel("Adresse e-mail");
+      await input.fill("abc");
+      await input.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await expect(input).toBeInViewport({ ratio: 1 });
+      expect(
+        await input.evaluate((el: HTMLInputElement) => el.checkValidity()),
+      ).toBe(false);
+      const action = page.getByText("Recevoir un code");
+      await action.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await expect(action).toBeInViewport({ ratio: 1 });
+    }
+  });
+test("chargement et erreurs", async ({ page }) => {
+  let resume!: () => void;
+  const gate = new Promise<void>((ok) => (resume = ok));
+  await page.route("**/api/v1/**", async (r) => {
+    await gate;
+    await r.fulfill({
+      status: 503,
+      json: {
+        detail:
+          "Échec de synchronisation de la bibliothèque privée. Réessayez dans quelques instants.",
+      },
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("status")).toBeVisible();
+  for (const [w, h] of sizes) await check(page, w, h, 1.3);
+  resume();
+  await expect(page.getByRole("alert")).toBeVisible();
+  for (const [w, h] of sizes) await check(page, w, h, 1.3);
+});

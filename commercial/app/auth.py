@@ -28,6 +28,12 @@ def check_config():
             raise RuntimeError("HTTPS SUPABASE_URL and SUPABASE_ANON_KEY required")
 
 
+def _invited(uid: str) -> bool:
+    # Test cards are public. Keep paid speech restricted to the private cohort.
+    return any(uid in {s.strip() for s in os.getenv(name, "").split(",")}
+               for name in ("ADMIN_USER_IDS", "BETA_USER_IDS"))
+
+
 def is_admin(user: Account) -> bool:
     if MODE == "local":
         return user.id == LOCAL_ID
@@ -51,7 +57,10 @@ def identity(credentials: HTTPAuthorizationCredentials | None) -> tuple[str, str
         data = response.json()
         if data.get("is_anonymous") or not data.get("email_confirmed_at") or not data.get("email"):
             raise unauthorized
-        return str(UUID(data["id"])), data["email"]
+        uid = str(UUID(data["id"]))
+        if not _invited(uid):
+            raise HTTPException(403, "La bêta privée est réservée aux comptes invités.")
+        return uid, data["email"]
     except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
         raise HTTPException(503, "Authentification indisponible.") from None
 
@@ -87,7 +96,7 @@ def media_reader(request: Request, db: Session = Depends(get_db),
                             algorithms=["HS256"], audience="library-media",
                             options={"require": ["exp", "sub"]})
         user = db.get(Account, claims["sub"])
-        if user:
+        if user and _invited(user.id):
             return user
     except jwt.InvalidTokenError:
         pass
