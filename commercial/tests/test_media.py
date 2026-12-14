@@ -1,0 +1,141 @@
+import base64
+import io
+import json
+import shutil
+import sys
+import wave
+import zipfile
+from unittest.mock import Mock
+from xml.etree import ElementTree
+
+import httpx
+import pytest
+from PIL import Image
+
+from app import media, storage, voice_trial
+
+
+@pytest.fixture(autouse=True)
+def local(monkeypatch, tmp_path):
+    monkeypatch.setenv("MODE", "local")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+
+
+def epub(extra=None):
+    raw, cover = io.BytesIO(), io.BytesIO()
+    Image.new("RGB", (800, 900)).save(cover, "PNG")
+    files = {
+        "mimetype": "application/epub+zip",
+        "META-INF/container.xml": '<container><rootfile full-path="e/content.opf"/></container>',
+        "e/content.opf": """<package><metadata><title>Le livre</title><creator>Auteur</creator></metadata>
+        <manifest><item id="c" href="c.png" properties="cover-image"/>
+        <item id="n" href="toc.xhtml" properties="nav"/>
+        <item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest>
+        <spine><itemref idref="n"/><itemref idref="b"/></spine></package>""",
+        "e/c.png": cover.getvalue(),
+        "e/toc.xhtml": '<nav><a href="b.xhtml#intro">Préface</a><a href="b.xhtml#end">Fin</a></nav>',
+        "e/b.xhtml": """<body><nav>Accueil</nav><h1 id="intro">▲ Début</h1>
+          <p>Un <em>mot</em> sans point<br/>Suite</p><p>42</p>
+          <span epub:type="pagebreak">3</span><script>ne pas lire</script>
+          <h2>Sous-titre</h2><p>Bien.</p><div id="end">Conclusion</div></body>""",
+    }
+    with zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, value in (files | (extra or {})).items():
+            z.writestr(name, value)
+    return raw.getvalue()
+
+
+def test_import():
+    book = media.parse_epub(epub())
+    assert book["title"] == "Le livre"
+    assert book["author"] == "Auteur"
+    assert book["cover"].startswith(b"\xff\xd8")
+    assert book["chapters"] == [
+        dict(title="Préface", text="Début\n\nUn mot sans point\n\nSuite"),
+        dict(title="Sous-titre", text="Sous-titre\n\nBien."),
+        dict(title="Fin", text="Conclusion"),
+    ]
+
+
+@pytest.mark.parametrize("extra", [
+    {"META-INF/encryption.xml": "<enc/>"}, {"../escape": "x"},
+    {"bad": "x" * 100000}, {"e/b.xhtml": "<body/>"},
+    {"META-INF/container.xml": '<!DOCTYPE test [<!ENTITY x "x">]><test>&x;</test>'},
+])
+def test_bad_import(extra):
+    with pytest.raises(ValueError):
+        media.parse_epub(epub(extra))
+
+
+def test_storage(tmp_path):
+    for book in ["abc", "abcd"]:
+        key = f"u/{book}/x"
+        storage.put(key, b"private", "text/plain")
+        assert storage.read(key) == b"private"
+    storage.delete_prefix("u/abc/")
+    assert storage.read("u/abcd/x") == b"private"
+    with pytest.raises(FileNotFoundError):
+        storage.read("u/abc/x")
+    for bad in ["", "/", "../other", "u//", "u/../../x"]:
+        with pytest.raises(ValueError):
+            storage.delete_prefix(bad)
+    (tmp_path / "objects" / "link").symlink_to(tmp_path)
+    with pytest.raises(ValueError):
+        storage.delete_prefix("link")
+
+
+def test_r2(monkeypatch):
+    client = Mock()
+    monkeypatch.setenv("MODE", "cloud")
+    monkeypatch.setenv("R2_BUCKET", "private")
+    monkeypatch.setattr(storage, "_client", lambda: client)
+    client.list_objects_v2.side_effect = [{"Contents": [{"Key": "a/b/c"}]}, {}, {"Contents": [{"Key": "a/b/d"}]}]
+    client.delete_objects.side_effect = [{}, {"Errors": ["failed"]}]
+    storage.delete_prefix("a/b")
+    assert client.list_objects_v2.call_args.kwargs["Prefix"] == "a/b/"
+    with pytest.raises(RuntimeError):
+        storage.delete_prefix("a/b")
+
+
+def test_local():
+    if not any(shutil.which(x) for x in ("say", "espeak", "espeak-ng")):
+        pytest.skip("No system TTS")
+    audio = media.synthesize("Bonjour\n\nIl est midi.", "local-fr")
+    assert audio.startswith(b"ID3")
+    assert 1 < media.duration(audio) < 10
+
+
+def test_trial(monkeypatch, tmp_path):
+    monkeypatch.setenv("MODE", "cloud")
+    monkeypatch.setenv("AZURE_SPEECH_KEY", "test")
+    monkeypatch.setattr(media, "_credentials", Mock())
+    wav = io.BytesIO()
+    with wave.open(wav, "wb") as w:
+        w.setparams((1, 2, 24000, 0, "NONE", ""))
+        w.writeframes(bytes(48000))
+    seen = []
+
+    def post(client, url, **kw):
+        seen.append(url)
+        if "microsoft" in url:
+            xml = kw["content"]
+            data = wav.getvalue()
+        else:
+            xml = kw["json"]["input"]["ssml"].encode()
+            data = json.dumps({"audioContent": base64.b64encode(wav.getvalue()).decode()}).encode()
+        ElementTree.fromstring(xml)
+        assert len(xml) < 5000 and b"break" in xml
+        return httpx.Response(200, content=data, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    folder = tmp_path / "trial"
+    monkeypatch.setattr(sys, "argv", ["trial", str(folder)])
+    voice_trial.main()
+    assert not seen
+    sys.argv.append("--paid")
+    voice_trial.main()
+    assert len(seen) == 4 and len(set(seen)) == 2
+    assert len(list(folder.glob("*.mp3"))) == 4
+    assert media.duration((folder / "A.mp3").read_bytes()) == pytest.approx(1, abs=0.01)
+    for chunk in media._chunks('á 😊 <audio src="attacker"/>&' * 1000):
+        assert len(chunk.encode()) < 4400 and "<audio" not in chunk
