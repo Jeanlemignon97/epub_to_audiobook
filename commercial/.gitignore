@@ -1,0 +1,12 @@
+.venv/
+.env*
+!.env.example
+__pycache__/
+data/
+.pytest_cache/
+node_modules/
+dist/
+test-results/
+playwright-report/
+.dart_tool/
+.wrangler/

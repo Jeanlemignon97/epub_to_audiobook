@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="868" viewBox="0 0 1180 868">
+<rect x="0" y="0" width="1180" height="868" rx="0" fill="#263b53"/>
+<text x="26" y="41" fill="#f8fafc" font-family="Arial" font-size="26" font-weight="700">A   Étagère</text>
+<rect x="24" y="65" width="364" height="376" rx="16" fill="#0a1422"/>
+<text x="46" y="97" fill="#f7a928" font-family="Arial" font-size="17" font-weight="700">◫   Liséo</text>
+<text x="253" y="97" fill="#b8c3d1" font-family="Arial" font-size="14" font-weight="400">Connexion</text>
+<text x="46" y="142" fill="#f8fafc" font-family="Arial" font-size="20" font-weight="700">Votre bibliothèque</text>
+<rect x="46" y="159" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="106" y="199" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">✉</text>
+<text x="52" y="242" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Adresse e-mail</text>
+<rect x="210" y="159" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="270" y="199" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">✉</text>
+<text x="216" y="242" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Recevoir un code</text>
+<rect x="46" y="263" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="106" y="303" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">✉</text>
+<text x="52" y="346" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Continuer avec Google</text>
+<rect x="210" y="263" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="270" y="303" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">✉</text>
+<text x="216" y="346" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Vos EPUB restent privés.</text>
+<rect x="46" y="379" width="320" height="46" rx="9" fill="#f7a928"/>
+<text x="64" y="408" fill="#0a1422" font-family="Arial" font-size="16" font-weight="700">Connexion</text>
+<rect x="408" y="65" width="364" height="376" rx="16" fill="#0a1422"/>
+<text x="430" y="97" fill="#f7a928" font-family="Arial" font-size="17" font-weight="700">◫   Liséo</text>
+<text x="637" y="97" fill="#b8c3d1" font-family="Arial" font-size="14" font-weight="400">Bibliothèque</text>
+<text x="430" y="142" fill="#f8fafc" font-family="Arial" font-size="20" font-weight="700">Reprendre la lecture</text>
+<rect x="430" y="159" width="154" height="96" rx="9" fill="#17263a"/>
+<rect x="485" y="165" width="44" height="59" rx="4" fill="#416888"/>
+<circle cx="511.84" cy="181.52" r="7.92" fill="#f3ce90"/><path d="M485 203.35l15.399999999999999 -12.98l28.6 15.930000000000001v14.75h-44Z" fill="#192d3e"/>
+<text x="436" y="242" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Le tour du monde</text>
+<rect x="594" y="159" width="154" height="96" rx="9" fill="#17263a"/>
+<rect x="649" y="165" width="44" height="59" rx="4" fill="#825944"/>
+<circle cx="675.84" cy="181.52" r="7.92" fill="#f3ce90"/><path d="M649 203.35l15.399999999999999 -12.98l28.6 15.930000000000001v14.75h-44Z" fill="#192d3e"/>
+<text x="600" y="242" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">La traversée</text>
+<rect x="430" y="263" width="154" height="96" rx="9" fill="#17263a"/>
+<rect x="485" y="269" width="44" height="59" rx="4" fill="#526856"/>
+<circle cx="511.84" cy="285.52" r="7.92" fill="#f3ce90"/><path d="M485 307.35l15.399999999999999 -12.98l28.6 15.930000000000001v14.75h-44Z" fill="#192d3e"/>
+<text x="436" y="346" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Les îles</text>
+<rect x="594" y="263" width="154" height="96" rx="9" fill="#17263a"/>
+<rect x="649" y="269" width="44" height="59" rx="4" fill="#694966"/>
+<circle cx="675.84" cy="285.52" r="7.92" fill="#f3ce90"/><path d="M649 307.35l15.399999999999999 -12.98l28.6 15.930000000000001v14.75h-44Z" fill="#192d3e"/>
+<text x="600" y="346" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Les constellations</text>
+<rect x="430" y="379" width="320" height="46" rx="9" fill="#f7a928"/>
+<text x="448" y="408" fill="#0a1422" font-family="Arial" font-size="16" font-weight="700">Ajouter un livre</text>
+<rect x="792" y="65" width="364" height="376" rx="16" fill="#0a1422"/>
+<text x="814" y="97" fill="#f7a928" font-family="Arial" font-size="17" font-weight="700">◫   Liséo</text>
+<text x="1021" y="97" fill="#b8c3d1" font-family="Arial" font-size="14" font-weight="400">Importation</text>
+<text x="814" y="142" fill="#f8fafc" font-family="Arial" font-size="20" font-weight="700">Préparer l’écoute</text>
+<rect x="814" y="159" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="874" y="199" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">◉</text>
+<text x="820" y="242" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Choisir un EPUB</text>
+<rect x="978" y="159" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="1038" y="199" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">◉</text>
+<text x="984" y="242" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Voix française</text>
+<rect x="814" y="263" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="874" y="303" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">◉</text>
+<text x="820" y="346" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Écouter un extrait</text>
+<rect x="978" y="263" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="1038" y="303" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">◉</text>
+<text x="984" y="346" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">64 800 caractères</text>
+<rect x="814" y="379" width="320" height="46" rx="9" fill="#f7a928"/>
+<text x="832" y="408" fill="#0a1422" font-family="Arial" font-size="16" font-weight="700">Convertir</text>
+<rect x="24" y="461" width="364" height="376" rx="16" fill="#0a1422"/>
+<text x="46" y="493" fill="#f7a928" font-family="Arial" font-size="17" font-weight="700">◫   Liséo</text>
+<text x="253" y="493" fill="#b8c3d1" font-family="Arial" font-size="14" font-weight="400">Lecteur</text>
+<text x="46" y="538" fill="#f8fafc" font-family="Arial" font-size="20" font-weight="700">La traversée</text>
+<rect x="46" y="555" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="106" y="595" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">▶</text>
+<text x="52" y="638" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Le jour se levait à peine.</text>
+<rect x="210" y="555" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="270" y="595" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">▶</text>
+<text x="216" y="638" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Une voile se dessinait</text>
+<rect x="46" y="659" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="106" y="699" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">▶</text>
+<text x="52" y="742" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">sur la ligne d’horizon.</text>
+<rect x="210" y="659" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="270" y="699" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">▶</text>
+<text x="216" y="742" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">02:39     /     18:54</text>
+<rect x="46" y="775" width="320" height="46" rx="9" fill="#f7a928"/>
+<text x="64" y="804" fill="#0a1422" font-family="Arial" font-size="16" font-weight="700">−15     ◀    ▶    ▶|     +15</text>
+<rect x="408" y="461" width="364" height="376" rx="16" fill="#0a1422"/>
+<text x="430" y="493" fill="#f7a928" font-family="Arial" font-size="17" font-weight="700">◫   Liséo</text>
+<text x="637" y="493" fill="#b8c3d1" font-family="Arial" font-size="14" font-weight="400">Compte</text>
+<text x="430" y="538" fill="#f8fafc" font-family="Arial" font-size="20" font-weight="700">Essentiel</text>
+<rect x="430" y="555" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="490" y="595" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">€</text>
+<text x="436" y="638" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">14,99 € par mois</text>
+<rect x="594" y="555" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="654" y="595" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">€</text>
+<text x="600" y="638" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">320 000 disponibles</text>
+<rect x="430" y="659" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="490" y="699" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">€</text>
+<text x="436" y="742" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Recharges</text>
+<rect x="594" y="659" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="654" y="699" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">€</text>
+<text x="600" y="742" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Gérer mon abonnement</text>
+<rect x="430" y="775" width="320" height="46" rx="9" fill="#f7a928"/>
+<text x="448" y="804" fill="#0a1422" font-family="Arial" font-size="16" font-weight="700">Recharger</text>
+<rect x="792" y="461" width="364" height="376" rx="16" fill="#0a1422"/>
+<text x="814" y="493" fill="#f7a928" font-family="Arial" font-size="17" font-weight="700">◫   Liséo</text>
+<text x="1021" y="493" fill="#b8c3d1" font-family="Arial" font-size="14" font-weight="400">Pilotage</text>
+<text x="814" y="538" fill="#f8fafc" font-family="Arial" font-size="20" font-weight="700">Décembre</text>
+<rect x="814" y="555" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="874" y="595" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">↗</text>
+<text x="820" y="638" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">25 abonnés</text>
+<rect x="978" y="555" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="1038" y="595" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">↗</text>
+<text x="984" y="638" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">374,75 € de revenus</text>
+<rect x="814" y="659" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="874" y="699" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">↗</text>
+<text x="820" y="742" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">6,19 € par abonné</text>
+<rect x="978" y="659" width="154" height="96" rx="9" fill="#17263a"/>
+<text x="1038" y="699" fill="#f7a928" font-family="Arial" font-size="23" font-weight="400">↗</text>
+<text x="984" y="742" fill="#f8fafc" font-family="Arial" font-size="12" font-weight="400">Frais et consommation</text>
+<rect x="814" y="775" width="320" height="46" rx="9" fill="#f7a928"/>
+<text x="832" y="804" fill="#0a1422" font-family="Arial" font-size="16" font-weight="700">Voir les coûts</text>
+</svg>
