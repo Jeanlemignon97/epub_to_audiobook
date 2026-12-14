@@ -17,3 +17,11 @@ Les trois planches vectorielles explorent chacune les six mêmes écrans. Les ap
 * [C · Atelier](C.svg) accélère le passage entre vues sur ordinateur et facilite le suivi financier. Le menu permanent réduit trop la largeur du texte sur téléphone et impose une navigation de remplacement.
 
 On remplace les cartes génériques par une seule mise en avant, des lignes séparées et une vraie table des matières. La forme d’onde sert à identifier l’écoute. La progression réelle reste chiffrée. Les seuils communs sont 600, 840 et 1200 pixels CSS. Le contenu est plafonné à 70 rem et les formulaires à 36 rem.
+
+## Vérification de la réalisation
+
+L’écran vide donne accès à un récit d’essai. La couverture, le dernier passage, la position et la reprise précèdent ensuite les autres livres. Le lecteur juxtapose les commandes et le texte à partir de 840 px, puis les empile sur petite fenêtre. Les titres sélectionnés sont repris intégralement hors du menu natif. La courbe est illustrative et la position précise se règle avec le curseur.
+
+Les tests [de mise en page](../web/tests/responsive.spec.ts) vérifient les sept fenêtres 320×640, 390×844, 600×900, 1024×1366, 844×390, 1366×1024 et 640×320 avec des échelles de texte de 100 et 130 %. Les simulations incluent marges système, hauteur réduite du clavier, texte français long, erreurs et chargement. Les premiers contrôles ont révélé des zones tactiles inférieures à 48 pixels et des sélecteurs trop petits dans WebKit. Les minima sont désormais explicites. Le [scénario de lecture](../web/tests/journey.spec.ts) convertit le livre d’essai et vérifie l’audio et la reprise dans un second contexte sur les deux moteurs.
+
+L’inspection visuelle de développement a porté sur Safari dans le simulateur iPhone 16, un petit écran Android émulé avec WebView et des fenêtres de tablette en portrait et paysage. Une vérification sur téléphones physiques reste au programme du [pilote](../PILOT.md).

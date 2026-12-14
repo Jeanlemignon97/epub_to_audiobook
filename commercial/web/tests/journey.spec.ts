@@ -37,14 +37,19 @@ test("EPUB réel, voix système, écoute, reprise et forfait local", async ({
   await expect
     .poll(() => player.evaluate((a: HTMLAudioElement) => a.currentTime))
     .toBeGreaterThan(0.1);
-  await button("Pause").click();
   await button("Chapitre suivant").click();
+  await expect
+    .poll(() =>
+      player.evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime > 0),
+    )
+    .toBe(true);
+  await button("Pause").click();
   await expect(page.getByText(/La mer avait pris/)).toBeVisible();
   await expect
     .poll(() => player.evaluate((a: HTMLAudioElement) => a.duration))
     .toBeGreaterThan(1);
   await page.getByRole("slider").press("Home");
-  await page.getByRole("slider").press("PageUp");
+  await page.getByRole("slider").press("ArrowRight");
   await button("Ajouter un signet").click();
   await expect(button("Supprimer le signet 1")).toBeVisible();
   await button("Bibliothèque").click();

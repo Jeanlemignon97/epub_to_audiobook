@@ -1,5 +1,7 @@
 # EPUB vers livre audio — file personnelle
 
+> Pour tester **Liséo**, le lecteur web en bêta privée, consultez le [guide de lancement](commercial/README.md) et exécutez `./commercial/dev`. Il utilise le port 5173 et sa propre bibliothèque.
+
 Cette version transforme jusqu’à **trois EPUB par ajout** en livres audio avec
 une file persistante. Un seul livre est converti à la fois afin de maîtriser le
 coût et les limites des fournisseurs. Les chapitres terminés sont réutilisés

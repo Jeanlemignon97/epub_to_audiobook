@@ -190,7 +190,6 @@ export function Reader({ book, prefs, settings, save, close }: Props) {
           {track.ready ? (
             <>
               <audio
-                key={url}
                 ref={ref}
                 preload="metadata"
                 src={base + url + "/audio"}

@@ -6,7 +6,7 @@ const data = mkdtempSync(join(tmpdir(), "liseo-"));
 export default defineConfig({
   testDir: "./tests",
   testMatch: "**/*.spec.ts",
-  workers: 2,
+  workers: 1,
   timeout: 90000,
   expect: { timeout: 12000 },
   use: { baseURL: "http://127.0.0.1:5182", trace: "retain-on-failure" },
@@ -35,6 +35,6 @@ export default defineConfig({
   ],
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },
-    { name: "webkit", use: { browserName: "webkit" }, testIgnore: /journey/ },
+    { name: "webkit", use: { browserName: "webkit" } },
   ],
 });
