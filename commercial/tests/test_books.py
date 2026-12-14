@@ -171,3 +171,58 @@ def test_remote_session(client, monkeypatch):
     assert c.get(book + "/cover", headers={"Authorization": "Bearer fake"}).status_code == 401
     assert c.delete(API + "/session").status_code == 204
     assert c.get(book + "/cover").status_code == 401
+
+
+def test_private_media_metadata(client, monkeypatch):
+    c = client
+    book = upload(c)
+    url = book + "/chapters/0/media-object"
+    headers = {"X-Worker-Key": "x" * 36}
+    monkeypatch.setenv("WORKER_KEY", headers["X-Worker-Key"])
+    assert "media-object" not in str(main.app.openapi())
+    assert c.get(url, headers=headers).status_code == 403
+    monkeypatch.setattr(books, "MODE", "cloud")
+    assert c.get(url, headers=headers).status_code == 404
+    c.post(book + "/convert", json=ORDER)
+    assert books.run_job()
+    assert c.get(url).status_code == 403
+    assert c.get(url, headers={"X-Worker-Key": "y" * 36}).status_code == 403
+    with monkeypatch.context() as m:
+        m.setattr(auth, "identity", lambda _: (db.uid(), "second@example.test"))
+        assert c.get(url, headers=headers).status_code == 404
+    with monkeypatch.context() as m:
+        m.setattr(auth, "MODE", "cloud")
+        m.setenv("SESSION_SECRET", "s" * 36)
+        assert c.get(url, headers=headers).status_code == 401
+    result = c.get(url, headers=headers).json()
+    assert result["size"] == len(storage.read(result["key"])) == 505
+    with db.SessionLocal.begin() as s:
+        s.get(db.Account, auth.LOCAL_ID).expires_at = 1
+    assert c.get(url, headers=headers).status_code == 402
+
+
+def test_monthly_cost_import(client):
+    from io import StringIO
+    from app.voice_costs import import_totals
+
+    def report():
+        return client.get(API + "/admin").json()
+
+    user = report()["users"][0]
+    assert user["estimated"]
+    prefix = f"{report()['month']},{user['id']},"
+    header = "month,id,voice_eur\n"
+
+    def load(rows):
+        with db.SessionLocal.begin() as s:
+            return import_totals(s, StringIO(header + rows))
+
+    assert load(prefix + "0.00") == 1
+    assert report()["voice_eur"] == 0 and not report()["users"][0]["estimated"]
+    assert load(prefix + "1.236\n" + f"2000-01,{user['id']},12") == 2
+    assert load(prefix + "1.236") == 1
+    assert report()["voice_eur"] == 1.24
+    for invalid in [prefix + "1", prefix + "-1", "2000-01,unknown,1", prefix + "nan"]:
+        with pytest.raises(ValueError):
+            load(prefix + "5\n" + invalid)
+        assert report()["voice_eur"] == 1.24

@@ -20,6 +20,9 @@ def check_config():
     if MODE == "cloud":
         if len(os.getenv("SESSION_SECRET", "")) < 32:
             raise RuntimeError("SESSION_SECRET must contain at least 32 random bytes")
+        worker_key = os.getenv("WORKER_KEY", "")
+        if len(worker_key) < 32 or not worker_key.isascii() or not worker_key.isprintable():
+            raise RuntimeError("WORKER_KEY must contain at least 32 random ASCII characters")
         url = urlsplit(os.getenv("SUPABASE_URL", ""))
         if url.scheme != "https" or not url.hostname or not os.getenv("SUPABASE_ANON_KEY"):
             raise RuntimeError("HTTPS SUPABASE_URL and SUPABASE_ANON_KEY required")

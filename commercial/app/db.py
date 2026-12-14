@@ -110,6 +110,14 @@ class Cleanup(Base):
     due: Mapped[int] = mapped_column(BigInteger, index=True, default=now)
 
 
+class VoiceCost(Base):
+    """Actual monthly totals supplied by the operator, stored in millionths of a euro."""
+    __tablename__ = "voice_costs"
+    user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    month: Mapped[str] = mapped_column(String(7), primary_key=True, index=True)
+    micros: Mapped[int] = mapped_column(BigInteger)
+
+
 class Generation(Base):
     """Only numeric usage survives book deletion."""
     __tablename__ = "generations"

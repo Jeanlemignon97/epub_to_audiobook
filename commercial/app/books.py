@@ -1,7 +1,10 @@
 """Private library and account-serialized, per-chapter conversion queue."""
+import hmac
 import json
 import logging
+import os
 import re
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, UploadFile
@@ -11,8 +14,8 @@ from sqlalchemy.orm import Session
 
 from . import billing, media, storage
 from .auth import current, media_reader
-from .db import (Account, Book as Record, Cleanup, Generation, Job, SessionLocal,
-                 get_db, lock_account, now, uid)
+from .db import (MODE, Account, Book as Record, Cleanup, Generation, Job, SessionLocal,
+                 VoiceCost, get_db, lock_account, now, uid)
 
 router = APIRouter()
 DB = Annotated[Session, Depends(get_db)]
@@ -266,16 +269,29 @@ def cover(id: str, db: DB, user: MediaReader):
     return Response(storage.read(_prefix(book) + "cover.jpg"), media_type="image/jpeg")
 
 
-@router.get("/books/{id}/chapters/{index}/audio", response_class=Response,
-            responses={200: MP3, 206: MP3, 416: {"description": "Plage invalide"}})
-def audio(id: str, index: int, db: DB, user: MediaReader,
-          byte_range: str | None = Header(None, alias="Range")):
+def _audio_object(db, user, id, index):
     _active(user)
     book = _book(db, user, id)
     chapter = _chapter(book, index)
     if not chapter["ready"]:
         raise HTTPException(404, "Audio indisponible.")
-    raw = storage.read(_prefix(book) + chapter["file"])
+    return {"key": _prefix(book) + chapter["file"], "size": chapter["size"]}
+
+
+@router.get("/books/{id}/chapters/{index}/media-object", include_in_schema=False)
+def media_object(id: str, index: int, db: DB, user: MediaReader,
+                 key: str = Header("", alias="X-Worker-Key")):
+    secret = os.getenv("WORKER_KEY", "")
+    if MODE != "cloud" or len(secret) < 32 or not hmac.compare_digest(secret.encode(), key.encode()):
+        raise HTTPException(403, "Accès réservé.")
+    return _audio_object(db, user, id, index)
+
+
+@router.get("/books/{id}/chapters/{index}/audio", response_class=Response,
+            responses={200: MP3, 206: MP3, 416: {"description": "Plage invalide"}})
+def audio(id: str, index: int, db: DB, user: MediaReader,
+          byte_range: str | None = Header(None, alias="Range")):
+    raw = storage.read(_audio_object(db, user, id, index)["key"])
     headers = {"Accept-Ranges": "bytes"}
     if not byte_range:
         return Response(raw, media_type="audio/mpeg", headers=headers)
@@ -347,8 +363,11 @@ def usage(db, since: int):
                             .where(Generation.created >= since).group_by(Generation.user_id)).all())
     sizes = dict(db.execute(select(Record.user_id, func.sum(Record.size))
                             .group_by(Record.user_id)).all())
+    month = datetime.fromtimestamp(since, UTC).strftime("%Y-%m")
+    costs = {owner: micros / 1_000_000 for owner, micros in db.execute(
+        select(VoiceCost.user_id, VoiceCost.micros).filter_by(month=month))}
     return [dict(user_id=k, characters=int(chars.get(k, 0)), bytes=int(sizes.get(k, 0)),
-                 cost_eur=None) for k in chars.keys() | sizes.keys()]
+                 cost_eur=costs.get(k)) for k in chars.keys() | sizes.keys() | costs.keys()]
 
 
 def _claim():
