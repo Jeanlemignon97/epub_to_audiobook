@@ -37,9 +37,16 @@ class Bookmark(BaseModel):
     position: float = Field(ge=0, allow_inf_nan=False)
 
 
-class State(Bookmark):
-    favorite: bool
+class Reading(Bookmark):
     bookmarks: list[Bookmark] = Field(max_length=1000)
+
+
+class Favorite(BaseModel):
+    favorite: bool
+
+
+class State(Reading):
+    favorite: bool
 
 
 class Voice(BaseModel):
@@ -239,15 +246,30 @@ def remove(id: str, db: DB, user: Reader):
     _clean()
 
 
+@router.put("/books/{id}/favorite")
+def set_favorite(id: str, data: Favorite, db: DB, user: Reader) -> Book:
+    user = lock_account(db, user.id)
+    _active(user)
+    book = _book(db, user, id)
+    book.state = {**book.state, "favorite": data.favorite}
+    db.commit()
+    return book
+
+
 @router.put("/books/{id}/state")
 def save_state(id: str, data: State, db: DB, user: Reader) -> Book:
+    return save_reading(id, data, db, user)
+
+
+@router.put("/books/{id}/reading")
+def save_reading(id: str, data: Reading, db: DB, user: Reader) -> Book:
     user = lock_account(db, user.id)
     _active(user)
     book = _book(db, user, id)
     for position in [data, *data.bookmarks]:
         _chapter(book, position.chapter)
     book.last_read = now()
-    book.state = data.model_dump()
+    book.state = {**book.state, **data.model_dump()}
     db.commit()
     return book
 
@@ -439,6 +461,20 @@ def _chapter_done(claim, index, audio, duration, started, previous):
         return True
 
 
+class LeaseLost(Exception):
+    pass
+
+
+def _renew(claim):
+    # Recheck ownership before each bounded speech request, including the first.
+    with SessionLocal.begin() as db:
+        lock_account(db, claim.user_id)
+        job = db.get(Job, claim.id)
+        if not job or job.lease != claim.lease or job.expires <= now():
+            raise LeaseLost
+        job.expires = now() + LEASE
+
+
 def run_job() -> bool:
     _clean()
     claimed = _claim()
@@ -449,9 +485,11 @@ def run_job() -> bool:
     try:
         texts = _texts(book)
         for index in claim.pending:
-            data = media.synthesize(texts[index], book.voice)
+            data = media.synthesize(texts[index], book.voice, before_chunk=lambda: _renew(claim))
             if not _chapter_done(claim, index, data, media.duration(data), started, claim.used):
                 break
+    except LeaseLost:
+        pass  # The current owner is responsible for settlement.
     except Exception:
         log.warning("Chapter conversion interrupted")
         with SessionLocal() as db:

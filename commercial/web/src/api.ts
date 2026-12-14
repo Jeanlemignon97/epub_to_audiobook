@@ -37,7 +37,7 @@ export async function request<T = void>(
     body: data instanceof FormData ? data : JSON.stringify(data),
     signal,
     cache: "no-store",
-    keepalive: path.endsWith("/state"),
+    keepalive: path.endsWith("/state") || path.endsWith("/reading"),
   });
   if (!r.ok) {
     const msg = (await r.json().catch(() => ({}))).detail;

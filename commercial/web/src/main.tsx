@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import {
   auth,
+  base,
   local,
   request,
   message,
@@ -88,7 +89,12 @@ function Workspace({ logout }: { logout: () => void }) {
   function save(state: State) {
     ++revision.current;
     return queued(async () => {
-      const book = await request<Book>("/books/" + id + "/state", "PUT", state);
+      const { chapter, position, bookmarks } = state;
+      const book = await request<Book>("/books/" + id + "/reading", "PUT", {
+        chapter,
+        position,
+        bookmarks,
+      });
       shelf((bs) => [book, ...bs.filter((b) => b.id !== book.id)]);
     });
   }
@@ -195,6 +201,28 @@ function Workspace({ logout }: { logout: () => void }) {
   );
 }
 
+// The media cookie is shared across tabs. Serialize Set-Cookie responses so a
+// delayed deletion cannot clear a newer login. No bearer is needed to delete.
+const mediaLock = "liseo-media";
+const pendingLogout = "liseo-media-delete";
+function cleanMedia() {
+  void navigator.locks
+    .request(mediaLock, async () => {
+      if (!auth || !localStorage.getItem(pendingLogout)) return;
+      const { data, error } = await auth.auth.getSession();
+      if (error || data.session) return;
+      const response = await fetch(base + "/session", {
+        method: "DELETE",
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (response.ok) localStorage.removeItem(pendingLogout);
+    })
+    .catch(() => {
+      // Leave the marker for reconnect or reload.
+    });
+}
+
 function App() {
   const [uid, identify] = useState<string | null | undefined>(
     local ? "local" : auth ? undefined : null,
@@ -203,43 +231,50 @@ function App() {
   useEffect(() => {
     if (!auth) return;
     let version = 0;
-    const handler = auth.auth.onAuthStateChange((_event, session) => {
+    let renew: number | undefined;
+    const handler = auth.auth.onAuthStateChange((event, session) => {
       const seq = ++version;
+      clearInterval(renew);
       if (!session) {
         identify(null);
+        if (event === "SIGNED_OUT") localStorage.setItem(pendingLogout, "1");
+        setTimeout(cleanMedia, 0);
         return;
       }
+      function open() {
+        void navigator.locks
+          .request(mediaLock, async () => {
+            if (seq !== version) return;
+            await request("/session", "POST");
+            if (seq === version) {
+              localStorage.removeItem(pendingLogout);
+              identify(session!.user.id);
+              fail("");
+            }
+          })
+          .catch((e) => {
+            if (seq === version) fail(message(e));
+          });
+      }
       // Avoid re-entering the Supabase auth lock inside its callback.
-      setTimeout(() => {
-        if (seq === version)
-          request("/session", "POST")
-            .then(() => {
-              if (seq === version) {
-                identify(session.user.id);
-                fail("");
-              }
-            })
-            .catch((e) => fail(message(e)));
-      }, 0);
+      setTimeout(open, 0);
+      renew = window.setInterval(open, 45 * 60 * 1000);
     });
-    const renew = setInterval(
-      () => {
-        if (uid) request("/session", "POST").catch((e) => fail(message(e)));
-      },
-      45 * 60 * 1000,
-    );
+    window.addEventListener("online", cleanMedia);
     return () => {
       ++version;
+      window.removeEventListener("online", cleanMedia);
       handler.data.subscription.unsubscribe();
       clearInterval(renew);
     };
-  }, [uid]);
+  }, []);
   async function logout() {
+    if (!auth) return;
+    location.hash = "";
+    fail("");
     try {
-      await request("/session", "DELETE");
-      location.hash = "";
-      await auth?.auth.signOut({ scope: "local" });
-      fail("");
+      const { error } = await auth.auth.signOut({ scope: "local" });
+      if (error) throw error;
     } catch (e) {
       fail(message(e));
     }

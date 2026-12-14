@@ -26,7 +26,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "parse_epub", lambda _: dict(
         title="Livre", author="Auteur", cover=b"jpeg",
         chapters=[dict(title=str(i), text=t) for i, t in enumerate(TEXTS)]))
-    monkeypatch.setattr(media, "synthesize", lambda text, voice: text.encode() + b"audio")
+    monkeypatch.setattr(media, "synthesize", lambda text, voice, **kwargs: text.encode() + b"audio")
     monkeypatch.setattr(media, "duration", lambda _: 10)
     # No lifespan here. Advance the worker explicitly between assertions.
     c = TestClient(main.app, base_url="https://testserver")
@@ -230,3 +230,45 @@ def test_monthly_cost_import(client):
         with pytest.raises(ValueError):
             load(prefix + "5\n" + invalid)
         assert report()["voice_eur"] == 1.24
+
+
+def test_stale_library_and_reader_tabs(client, monkeypatch):
+    book = upload(client)
+    original = client.get(book).json()["state"]
+    reading = dict(chapter=1, position=4, bookmarks=[dict(chapter=0, position=5)])
+    clock = db.now()
+    monkeypatch.setattr(books, "now", lambda: clock)
+    assert client.put(book + "/reading", json=reading).status_code == 200
+    clock += 100
+    favorite = {"favorite": not original["favorite"]}
+    assert client.put(book + "/favorite", json=favorite).json()["state"] == {**reading, **favorite}
+    with db.SessionLocal() as s:
+        assert s.get(db.Book, book.split("/")[-1]).last_read == clock - 100
+    reading["position"] = 9
+    assert client.put(book + "/reading", json=reading).json()["state"] == {**reading, **favorite}
+
+
+@pytest.mark.parametrize("reclaimed", [False, True])
+def test_long_chapter_lease(client, monkeypatch, reclaimed):
+    book = upload(client)
+    client.post(book + "/convert", json={**ORDER, "end": 0})
+    clock = db.now()
+    monkeypatch.setattr(books, "now", lambda: clock)
+    calls = []
+
+    def synthesize(text, voice, *, before_chunk):
+        nonlocal clock
+        for i in range(20):
+            before_chunk()
+            calls.append(i)
+            clock += 75
+            assert books._claim() is None
+            if reclaimed and i == 13:
+                clock += books.LEASE
+                assert books._claim()
+        return b"audio"
+
+    monkeypatch.setattr(media, "synthesize", synthesize)
+    assert books.run_job()
+    assert len(calls) == (14 if reclaimed else 20)
+    assert client.get(book).json()["status"] == ("running" if reclaimed else "ready")

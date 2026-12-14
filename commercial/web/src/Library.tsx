@@ -76,8 +76,7 @@ export function Library({ books, account, go, refresh }: ShelfProps) {
     try {
       if (remove) await request("/books/" + b.id, "DELETE");
       else
-        await request("/books/" + b.id + "/state", "PUT", {
-          ...b.state,
+        await request("/books/" + b.id + "/favorite", "PUT", {
           favorite: !b.state.favorite,
         });
       ask("");

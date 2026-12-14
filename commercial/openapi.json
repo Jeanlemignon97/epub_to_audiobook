@@ -193,6 +193,19 @@
         "title": "Convert",
         "type": "object"
       },
+      "Favorite": {
+        "properties": {
+          "favorite": {
+            "title": "Favorite",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "favorite"
+        ],
+        "title": "Favorite",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -312,6 +325,35 @@
           "estimated"
         ],
         "title": "ReaderUsage",
+        "type": "object"
+      },
+      "Reading": {
+        "properties": {
+          "bookmarks": {
+            "items": {
+              "$ref": "#/components/schemas/Bookmark"
+            },
+            "maxItems": 1000,
+            "title": "Bookmarks",
+            "type": "array"
+          },
+          "chapter": {
+            "minimum": 0.0,
+            "title": "Chapter",
+            "type": "integer"
+          },
+          "position": {
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "number"
+          }
+        },
+        "required": [
+          "chapter",
+          "position",
+          "bookmarks"
+        ],
+        "title": "Reading",
         "type": "object"
       },
       "Redirect": {
@@ -471,8 +513,8 @@
         "required": [
           "chapter",
           "position",
-          "favorite",
-          "bookmarks"
+          "bookmarks",
+          "favorite"
         ],
         "title": "State",
         "type": "object"
@@ -1050,6 +1092,60 @@
         "summary": "Cover"
       }
     },
+    "/api/v1/books/{id}/favorite": {
+      "put": {
+        "operationId": "set_favorite_api_v1_books__id__favorite_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Favorite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Book"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Favorite"
+      }
+    },
     "/api/v1/books/{id}/preview": {
       "post": {
         "operationId": "preview_api_v1_books__id__preview_post",
@@ -1103,6 +1199,60 @@
           }
         ],
         "summary": "Preview"
+      }
+    },
+    "/api/v1/books/{id}/reading": {
+      "put": {
+        "operationId": "save_reading_api_v1_books__id__reading_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reading"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Book"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Reading"
       }
     },
     "/api/v1/books/{id}/state": {

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import wave
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -112,7 +113,7 @@ def _cloud(client, chunk, voice):
     return base64.b64decode(response.raise_for_status().json()["audioContent"], validate=True)
 
 
-def synthesize(text: str, voice: str) -> bytes:
+def synthesize(text: str, voice: str, *, before_chunk: Callable[[], None] | None = None) -> bytes:
     if voice not in {v["id"] for v in voices()} or not text.strip() or len(text) > 60_000:
         raise ValueError("Texte ou voix invalide.")
     local = voice in _SYSTEM
@@ -127,6 +128,8 @@ def synthesize(text: str, voice: str) -> bytes:
                "-codec:a", "libmp3lame", "-b:a", "64k", str(output)]
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL) as encoder:
             for chunk in _chunks(text, local and _MAC):
+                if before_chunk:
+                    before_chunk()
                 raw = (_local(chunk, voice, Path(work) / "part.wav") if local
                        else _cloud(client, chunk, voice))
                 with wave.open(io.BytesIO(raw)) as audio:
