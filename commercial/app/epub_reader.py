@@ -137,7 +137,11 @@ def _sections(html, anchors, fallback):
                 yield {"title": title, "text": "\n\n".join(lines)}
                 lines, title, size = [], "", 0
             if not lines:
-                title = (label or (piece if heading else fallback) or piece[:80])[:300]
+                # An untitled section may start with a single complete sentence.
+                # Preserve it instead of splitting the last word at character 80.
+                title = label or (piece if heading else fallback) or piece
+                if len(title) > 300:
+                    title = (title[:300].rpartition(" ")[0] or title[:299]).rstrip() + "…"
             lines.append(piece)
             size += len(piece) + 2
     if lines:

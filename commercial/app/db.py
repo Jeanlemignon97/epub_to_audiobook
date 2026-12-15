@@ -69,6 +69,48 @@ class Account(Base):
     previews: Mapped[list] = mapped_column(JSON, default=list)
 
 
+class Credit(Base):
+    """One immutable receipt per payment, with a mutable spending balance."""
+    __tablename__ = "billing_credits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    receipt: Mapped[str] = mapped_column(unique=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    product: Mapped[str]
+    cents: Mapped[int]
+    purchased: Mapped[int] = mapped_column(BigInteger, index=True)
+    expires: Mapped[int] = mapped_column(BigInteger, index=True)
+    remaining: Mapped[int]
+    purged: Mapped[bool] = mapped_column(default=False)
+
+
+class Reservation(Base):
+    __tablename__ = "billing_reservations"
+    user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    job_id: Mapped[str] = mapped_column(primary_key=True)
+    parts: Mapped[list] = mapped_column(JSON)
+    used: Mapped[int | None]
+
+
+class Order(Base):
+    __tablename__ = "billing_orders"
+    user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    request_id: Mapped[str] = mapped_column(primary_key=True)
+    product: Mapped[str]
+    session_id: Mapped[str | None] = mapped_column(unique=True)
+    url: Mapped[str]
+    expires: Mapped[int] = mapped_column(BigInteger)
+
+
+class Message(Base):
+    __tablename__ = "billing_outbox"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    kind: Mapped[str]
+    key: Mapped[str]
+    attempts: Mapped[int] = mapped_column(default=0)
+    due: Mapped[int | None] = mapped_column(BigInteger, index=True)
+
+
 class Book(Base):
     __tablename__ = "books"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
@@ -145,13 +187,7 @@ def lock_account(db: Session, uid: str) -> Account:
                       .execution_options(populate_existing=True)).scalar_one()
 
 
-def get_db():
-    with SessionLocal() as db:
-        yield db
-
-
 def init_db():
-    from . import billing  # noqa: F401 — register ledger tables
     if MODE == "local":
         Base.metadata.create_all(engine)
         # Existing personal libraries predate the optional Azure balance.

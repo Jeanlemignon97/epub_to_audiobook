@@ -1,6 +1,5 @@
 """Private FastAPI entry point. Production workers run separately."""
 import logging
-import os
 from contextlib import asynccontextmanager
 from threading import Event, Thread
 from urllib.parse import urlsplit
@@ -9,8 +8,11 @@ from fastapi import FastAPI, HTTPException
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 
-from . import auth, billing, books, media, storage
-from .db import MODE, init_db, now
+from . import auth, billing, books, composition
+from .core import library
+from .core.errors import Failure
+from .http_errors import failure_response
+from .composition import MODE, now
 
 
 def _local_loop(stop):
@@ -19,42 +21,18 @@ def _local_loop(stop):
         try:
             if now() >= next_maintenance:
                 next_maintenance = now() + 60
-                billing.maintenance()
-            if books.run_job():
+                composition.maintenance()
+            if composition.worker().run():
                 continue
         except Exception:
             logging.warning("Local worker interrupted, retrying")
         stop.wait(1)
 
 
-def _redact(event, hint):
-    # Diagnostic types and source locations only. Even exception values may contain text.
-    values = event.get("exception", {}).get("values", [])
-    if not values:
-        return None
-    safe = [{k: e[k] for k in ("type", "module") if k in e} for e in values]
-    for target, source in zip(safe, values):
-        target["stacktrace"] = {"frames": [
-            {k: frame[k] for k in ("module", "function", "lineno") if k in frame}
-            for frame in source.get("stacktrace", {}).get("frames", [])]}
-    return {"event_id": event["event_id"], "level": "error", "exception": {"values": safe}}
-
-
-def startup():
-    auth.check_config()
-    billing.check_config()
-    storage.validate_config()
-    media.validate_config()
-    if MODE == "cloud" and os.getenv("SENTRY_DSN"):
-        import sentry_sdk
-        sentry_sdk.init(send_default_pii=False, traces_sample_rate=0, max_request_body_size="never",
-                        include_local_variables=False, before_send=_redact)
-    init_db()
-
-
 @asynccontextmanager
 async def lifespan(app):
-    startup()
+    auth.check_config()
+    composition.setup()
     if MODE == "cloud":
         yield
         return
@@ -90,7 +68,7 @@ class Guard:
             if not allowed:
                 return await JSONResponse({"detail": "Accès local uniquement."}, 403)(scope, receive, send)
 
-        limit = (books.MAX_UPLOAD + 1024**2 if scope["path"] == "/api/v1/books" else 1024**2)
+        limit = (library.MAX_UPLOAD + 1024**2 if scope["path"] == "/api/v1/books" else 1024**2)
         content_length = headers.get("content-length", "0")
         if not content_length.isdecimal() or len(content_length) > 10 or int(content_length) > limit:
             return await JSONResponse({"detail": "Requête trop volumineuse."}, 413)(scope, receive, send)
@@ -116,6 +94,7 @@ class Guard:
 
 app = FastAPI(title="Bibliothèque privée", version="1.0", lifespan=lifespan)
 app.add_middleware(Guard)
+app.add_exception_handler(Failure, failure_response)
 for module in (auth, books, billing):
     app.include_router(module.router, prefix="/api/v1")
 

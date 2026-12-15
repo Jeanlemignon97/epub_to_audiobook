@@ -1,4 +1,5 @@
 """Private book objects. Callers must authorize each opaque key."""
+import json
 import os
 import re
 import shutil
@@ -111,3 +112,13 @@ def delete_prefix(prefix: str):
         reply = client.delete_objects(Bucket=bucket, Delete={"Objects": objects})
         if reply.get("Errors"):
             raise RuntimeError("Suppression R2 incomplète")
+
+
+def write_texts(path, texts):
+    raw = json.dumps(texts, ensure_ascii=False).encode()
+    put(path + "texts.json", raw, "application/json")
+    return len(raw)
+
+
+def texts(path):
+    return json.loads(read(path + "texts.json"))

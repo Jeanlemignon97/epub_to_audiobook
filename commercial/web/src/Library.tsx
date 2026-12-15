@@ -352,6 +352,7 @@ export function Prepare({
     request<Voice[]>("/voices")
       .then((v) => {
         list(v);
+        if (account.local && v[0]?.id === "fr-FR-Wavenet-G") to(0);
         select((id) => v.find((i) => i.id === id)?.id || v[0]?.id || "");
       })
       .catch((e) => fail(message(e)));
@@ -363,6 +364,7 @@ export function Prepare({
     [url],
   );
   const selected = book.chapters.slice(start, end + 1);
+  const googleTrial = account.local && voice === "fr-FR-Wavenet-G";
   const selectedVoice = voices.find((v) => v.id === voice);
   const azure = selectedVoice?.requires_azure;
   const balance = azure ? account.azure_available : account.available;
@@ -453,6 +455,13 @@ export function Prepare({
                 : "Incluse dans Essentiel"}
             </p>
           )}
+          {googleTrial && (
+            <p>
+              <strong>Essai Google WaveNet G</strong> · Google Cloud reçoit le
+              texte de l’extrait ou des chapitres choisis et peut facturer la
+              synthèse, même pour un extrait. Le solde affiché est simulé.
+            </p>
+          )}
           {voice.startsWith("edge-") && (
             <p>
               Pour générer l’audio, le texte de l’extrait ou des chapitres
@@ -468,7 +477,7 @@ export function Prepare({
               onChange={(e) => {
                 const n = Number(e.target.value);
                 from(n);
-                to(Math.max(n, end));
+                to(googleTrial && start === end ? n : Math.max(n, end));
                 source("");
               }}
             >
@@ -498,8 +507,8 @@ export function Prepare({
               : "Écouter un extrait du premier chapitre choisi"}
           </Button>
           <p>
-            Jusqu’à 10 nouveaux extraits par heure et 30 sur 30 jours, sans
-            déduction de caractères.
+            Jusqu’à 10 nouveaux extraits par heure et 30 sur 30 jours
+            {googleTrial ? "." : ", sans déduction de caractères."}
           </p>
           {url && (
             <audio
@@ -514,7 +523,10 @@ export function Prepare({
         <aside className="flow panel">
           <h2>Avant de convertir</h2>
           <p>
-            {selected.length} sur {book.chapters.length} chapitres sélectionnés
+            {selected.length === 1
+              ? "1 chapitre sélectionné"
+              : selected.length + " chapitres sélectionnés"}{" "}
+            sur {book.chapters.length}
           </p>
           <strong>{number(count)} caractères à convertir</strong>
           <p>Durée audio estimée · {clock(Math.round(count / 15))}</p>

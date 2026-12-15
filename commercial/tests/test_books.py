@@ -7,7 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
-from app import auth, billing, books, db, main, media, storage
+from app import auth, books, composition, db, main, media, storage
+from app.adapters.sql import SqlStore
+from app.core import library
 
 API = "/api/v1"
 LIB = API + "/books"
@@ -22,8 +24,7 @@ def client(tmp_path, monkeypatch):
     engine = db._engine()
     db.Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, expire_on_commit=False)
-    for module in (db, books, billing):
-        monkeypatch.setattr(module, "SessionLocal", session)
+    monkeypatch.setattr(db, "SessionLocal", session)
     monkeypatch.setattr(media, "parse_epub", lambda _: dict(
         title="Livre", author="Auteur", cover=b"jpeg",
         chapters=[dict(title=str(i), text=t) for i, t in enumerate(TEXTS)]))
@@ -57,18 +58,18 @@ def test_order_resume_dedup_range_state(client):
         orders = list(pool.map(lambda _: c.post(book + "/convert", json=ORDER), [0, 1]))
     assert [o.status_code for o in orders] == [200, 200]
     assert available(c) == 399497
-    claimed, _ = books._claim()
-    assert not books.run_job()
+    claimed, _ = composition.worker().claim()
+    assert not composition.worker().run()
     with db.SessionLocal.begin() as s:
         s.get(db.Job, claimed.id).expires = 0
-    assert books.run_job()
-    assert not books.run_job()
-    assert not books._chapter_done(claimed, 0, b"stale", 1, db.now(), 0)
+    assert composition.worker().run()
+    assert not composition.worker().run()
+    assert not composition.worker().chapter_done(claimed, 0, b"stale", 1, db.now(), 0)
     detail = c.post(book + "/convert", json=ORDER).json()
     assert detail["progress"] == 100 and detail["status"] == "ready"
     assert detail["chapters"][0]["voice"] == ORDER["voice"]
     assert "file" not in detail["chapters"][0]
-    assert not books.run_job() and available(c) == 399497
+    assert not composition.worker().run() and available(c) == 399497
     url = book + "/chapters/1/audio"
     for r, expected in [("0-2", b"fin"), ("3-", b"audio"), ("-2", b"io"), ("0-90", b"finaudio")]:
         res = c.get(url, headers={"Range": "bytes=" + r})
@@ -91,14 +92,14 @@ def test_partial_refund_and_deletion(client, monkeypatch, tmp_path):
     c.post(book + "/convert", json=ORDER)
     with monkeypatch.context() as m:
         m.setattr(media, "synthesize", Mock(side_effect=[b"done", ValueError("private")]))
-        assert books.run_job()
+        assert composition.worker().run()
     detail = c.get(book).json()
     assert detail["status"] == "failed" and "private" not in detail["error"]
     assert detail["chapters"][0]["ready"] and available(c) == 399500
     c.post(book + "/convert", json=ORDER)
     assert available(c) == 399497
     assert c.delete(book).status_code == 204
-    assert not books.run_job() and available(c) == 399500
+    assert not composition.worker().run() and available(c) == 399500
     assert not list(tmp_path.rglob("*.mp3"))
 
 
@@ -106,7 +107,7 @@ def test_isolation_and_expiry(client, monkeypatch):
     c = client
     book = upload(c)
     c.post(book + "/convert", json=ORDER)
-    books.run_job()
+    composition.worker().run()
     with monkeypatch.context() as m:
         m.setattr(auth, "identity", lambda _: (db.uid(), "second@example.test"))
         assert c.get(LIB).json() == []
@@ -136,7 +137,7 @@ def test_upload_rollback_and_limits(client, monkeypatch, tmp_path):
         m.setattr(storage, "put", fail)
         assert c.post(LIB, files={"file": ("x.epub", b"x")}).status_code == 503
     assert not list(tmp_path.rglob("texts.json")) and c.get(LIB).json() == []
-    monkeypatch.setattr(books, "MAX_UPLOAD", 1)
+    monkeypatch.setattr(library, "MAX_UPLOAD", 1)
     assert c.post(LIB, files={"file": ("x.epub", b"xx")}).status_code == 413
     assert c.get(LIB, headers={"origin": "https://external.test"}).status_code == 403
     assert c.get(LIB, headers={"host": "external.test"}).status_code == 403
@@ -169,9 +170,9 @@ def test_azure_pack_gates_generation_but_never_replay(client, monkeypatch):
     for v in voices:
         if v["requires_azure"]:
             assert client.post(book + "/convert", json=dict(azure, voice=v["id"])).status_code == 402
-    assert available(client) == 400_000 and not books.run_job()
+    assert available(client) == 400_000 and not composition.worker().run()
     assert client.post(book + "/convert", json=dict(azure, voice=voices[0]["id"])).is_success
-    assert books.run_job() and available(client) == 399_500
+    assert composition.worker().run() and available(client) == 399_500
     pay = dict(product="azure", request_id=str(uuid4()))
     assert client.post(API + "/checkout", json=pay).is_success
     assert client.post(book + "/preview", json=sample).is_success
@@ -180,9 +181,9 @@ def test_azure_pack_gates_generation_but_never_replay(client, monkeypatch):
     assert available(client) == 399_500
     assert client.get(API + "/account").json()["azure_available"] == 199_500
     with db.SessionLocal.begin() as s:
-        receipt = s.query(billing.Credit).filter_by(product="azure").one()
+        receipt = s.query(db.Credit).filter_by(product="azure").one()
         receipt.expires = db.now()
-    assert books.run_job()
+    assert composition.worker().run()
     assert client.get(book + "/chapters/0/audio").is_success
     assert client.post(book + "/preview", json=sample).status_code == 402
     assert client.post(book + "/convert", json=dict(azure, end=1)).status_code == 402
@@ -203,7 +204,7 @@ def test_remote_session(client, monkeypatch):
         return httpx.Response(200 if ok else 401, request=httpx.Request("GET", url), json=dict(
             id=auth.LOCAL_ID, email="verified@example.test", email_confirmed_at="2025-01-02"))
 
-    monkeypatch.setattr(auth.httpx, "get", get)
+    monkeypatch.setattr(httpx, "get", get)
     assert c.get(book + "/cover").status_code == 401
     assert c.post(API + "/session", headers={"Authorization": "Bearer fake"}).status_code == 401
     monkeypatch.setenv("BETA_USER_IDS", "")
@@ -230,7 +231,7 @@ def test_private_media_metadata(client, monkeypatch):
     monkeypatch.setattr(books, "MODE", "cloud")
     assert c.get(url, headers=headers).status_code == 404
     c.post(book + "/convert", json=ORDER)
-    assert books.run_job()
+    assert composition.worker().run()
     assert c.get(url).status_code == 403
     assert c.get(url, headers={"X-Worker-Key": "y" * 36}).status_code == 403
     with monkeypatch.context() as m:
@@ -279,7 +280,7 @@ def test_stale_library_and_reader_tabs(client, monkeypatch):
     original = client.get(book).json()["state"]
     reading = dict(chapter=1, position=4, bookmarks=[dict(chapter=0, position=5)])
     clock = db.now()
-    monkeypatch.setattr(books, "now", lambda: clock)
+    monkeypatch.setattr(db, "now", lambda: clock)
     assert client.put(book + "/reading", json=reading).status_code == 200
     clock += 100
     favorite = {"favorite": not original["favorite"]}
@@ -295,7 +296,7 @@ def test_long_chapter_lease(client, monkeypatch, reclaimed):
     book = upload(client)
     client.post(book + "/convert", json={**ORDER, "end": 0})
     clock = db.now()
-    monkeypatch.setattr(books, "now", lambda: clock)
+    monkeypatch.setattr(db, "now", lambda: clock)
     calls = []
 
     def synthesize(text, voice, *, before_chunk):
@@ -304,14 +305,14 @@ def test_long_chapter_lease(client, monkeypatch, reclaimed):
             before_chunk()
             calls.append(i)
             clock += 75
-            assert books._claim() is None
+            assert composition.worker().claim() is None
             if reclaimed and i == 13:
-                clock += books.LEASE
-                assert books._claim()
+                clock += library.LEASE
+                assert composition.worker().claim()
         return b"audio"
 
     monkeypatch.setattr(media, "synthesize", synthesize)
-    assert books.run_job()
+    assert composition.worker().run()
     assert len(calls) == (14 if reclaimed else 20)
     assert client.get(book).json()["status"] == ("running" if reclaimed else "ready")
 
@@ -372,15 +373,15 @@ def test_old_conversion_retry_cannot_overwrite_a_new_voice(client):
     url = upload(client) + "/convert"
     key = {"Idempotency-Key": str(uuid4())}
     assert client.post(url, json=ORDER, headers=key).is_success
-    assert books.run_job()
+    assert composition.worker().run()
     other = dict(ORDER, voice="local-en")
     assert client.post(url, json=other, headers=key).status_code == 409
     assert client.post(url, json=other).is_success
-    assert books.run_job()
+    assert composition.worker().run()
     balance = available(client)
     retry = client.post(url, json=ORDER, headers=key)
     assert retry.json()["voice"] == "local-en"
-    assert not books.run_job() and available(client) == balance
+    assert not composition.worker().run() and available(client) == balance
     client.event_hooks["request"].clear()
     assert client.post(url, json=ORDER).status_code == 422
 
@@ -410,5 +411,5 @@ def test_receipts_scoped_to_account_and_pruned(client, monkeypatch):
     assert send() == first
     with db.SessionLocal.begin() as s:
         assert s.query(db.Receipt).count() == 2
-        books.receipts.prune(s, db.now() + 86401)
+        SqlStore(s).prune(db.now() + 86401)
         assert s.query(db.Receipt).count() == 0

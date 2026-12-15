@@ -1,16 +1,13 @@
 """Single-reader loopback demo or remotely verified Supabase session."""
 import os
 from urllib.parse import urlsplit
-from uuid import UUID
 
-import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
-from .db import MODE, Account, get_db, lock_account, now
+from .composition import MODE, existing_reader, get_db, now, reader, verify
+from .core.ports import Reader as Account
 
 LOCAL_ID = "00000000-0000-4000-8000-000000000001"
 bearer = HTTPBearer(auto_error=False)
@@ -47,47 +44,21 @@ def identity(credentials: HTTPAuthorizationCredentials | None) -> tuple[str, str
                                  headers={"WWW-Authenticate": "Bearer"})
     if not credentials:
         raise unauthorized
-    try:
-        response = httpx.get(os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/user",
-                             headers={"apikey": os.environ["SUPABASE_ANON_KEY"],
-                                      "Authorization": f"Bearer {credentials.credentials}"}, timeout=6)
-        if response.status_code in {400, 401, 403, 404, 422}:
-            raise unauthorized
-        response.raise_for_status()
-        data = response.json()
-        if data.get("is_anonymous") or not data.get("email_confirmed_at") or not data.get("email"):
-            raise unauthorized
-        uid = str(UUID(data["id"]))
-        if not _invited(uid):
-            raise HTTPException(403, "La bêta privée est réservée aux comptes invités.")
-        return uid, data["email"]
-    except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
-        raise HTTPException(503, "Authentification indisponible.") from None
+    verified = verify(credentials.credentials)
+    if not verified:
+        raise unauthorized
+    if not _invited(verified[0]):
+        raise HTTPException(403, "La bêta privée est réservée aux comptes invités.")
+    return verified
 
 
-def current(db: Session = Depends(get_db),
+def current(db=Depends(get_db),
             credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> Account:
-    from .billing import ensure_account
     key, email = identity(credentials)
-    user = db.get(Account, key)
-    if user is None:
-        user = Account(id=key, email=email)
-        db.add(user)
-        try:
-            db.flush()
-        except IntegrityError:  # concurrent first requests
-            db.rollback()
-            user = lock_account(db, key)
-        ensure_account(db, user)
-        db.commit()
-    elif user.email != email:
-        user = lock_account(db, key)
-        user.email = email
-        db.commit()
-    return user
+    return reader(db, key, email, demo=MODE == "local")
 
 
-def media_reader(request: Request, db: Session = Depends(get_db),
+def media_reader(request: Request, db=Depends(get_db),
                  credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> Account:
     if MODE == "local" or "authorization" in request.headers:
         return current(db, credentials)
@@ -95,7 +66,7 @@ def media_reader(request: Request, db: Session = Depends(get_db),
         claims = jwt.decode(request.cookies.get("library_media", ""), os.environ["SESSION_SECRET"],
                             algorithms=["HS256"], audience="library-media",
                             options={"require": ["exp", "sub"]})
-        user = db.get(Account, claims["sub"])
+        user = existing_reader(db, claims["sub"])
         if user and _invited(user.id):
             return user
     except jwt.InvalidTokenError:

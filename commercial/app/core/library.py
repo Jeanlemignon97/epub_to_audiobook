@@ -1,0 +1,244 @@
+"""Private library use cases. HTTP and worker callers use the same rights and ledger."""
+from dataclasses import dataclass
+from typing import Callable
+from uuid import uuid4
+
+from ..narration.application import AlreadyConverting, Chapter, start_conversion
+from ..narration.domain import AZURE_IDS, count_preview
+from .errors import Failure
+from .receipts import claim
+from .ledger import Ledger
+from .ports import Book, Objects, Reader, Speech, Store
+
+MAX_UPLOAD = 32 * 1024 * 1024
+LEASE = 900
+
+
+def uid():
+    return str(uuid4())
+
+
+def prefix(book):
+    return f"{book.user_id}/{book.id}/"
+
+
+def chapter(book, index):
+    if not 0 <= index < len(book.chapters):
+        raise Failure("missing", "Chapitre introuvable.")
+    return book.chapters[index]
+
+
+@dataclass
+class ConversionWriter:
+    ledger: Ledger
+    user: Reader
+    book: Book
+
+    def reserve_and_enqueue(self, voice, pending, characters, *, azure):
+        job_id = uid()
+        self.ledger.reserve(self.user, job_id, characters, azure=azure)
+        self.ledger.store.enqueue(id=job_id, book_id=self.book.id, user_id=self.user.id,
+                                  pending=pending, total=characters)
+        self.book.voice, self.book.status, self.book.progress = voice, "queued", 0
+        self.book.eta = self.book.error = None
+
+
+@dataclass
+class Library:
+    store: Store
+    objects: Objects
+    speech: Speech
+    parse: Callable
+    clock: Callable
+    clean: Callable
+
+    def active(self, user):
+        if user.expires_at <= self.clock():
+            raise Failure("payment", "Abonnement inactif.")
+
+    def book(self, user, ident):
+        book = self.store.find(user.id, ident)
+        if not book:
+            raise Failure("missing", "Livre introuvable.")
+        return book
+
+    def voices(self):
+        return self.speech.voices()
+
+    def check_voice(self, voice):
+        if not any(item["id"] == voice for item in self.voices()):
+            raise Failure("invalid", "Voix indisponible.")
+
+    def preferences(self, user, values):
+        self.store.lock(user.id).prefs = values
+        self.store.commit()
+
+    def list_books(self, user):
+        return self.store.library(user.id)
+
+    def upload(self, user, key, data):
+        self.active(user)
+        if len(data) > MAX_UPLOAD:
+            raise Failure("large", "Le fichier dépasse 32 Mio.")
+        # The definitive check is under lock at publication. Parsing and object
+        # storage run without holding a database write lock.
+        if self.store.exists(user, key):
+            user = self.store.lock(user.id)
+            self.active(user)
+            receipt, replay = claim(self.store, self.clock(), user, key, "upload", data)
+            if replay:
+                return self.book(user, receipt.result)
+            self.store.rollback()
+        try:
+            parsed = self.parse(data)
+        except ValueError as exc:
+            raise Failure("invalid", str(exc)) from None
+        ident = uid()
+        path = f"{user.id}/{ident}/"
+        self.store.stage(path, self.clock() + LEASE)
+        self.store.commit()
+        try:
+            size = self.objects.write_texts(path, [c["text"] for c in parsed["chapters"]])
+            cover = parsed["cover"]
+            if cover:
+                self.objects.put(path + "cover.jpg", cover, "image/jpeg")
+            user = self.store.lock(user.id)
+            self.active(user)
+            receipt, replay = claim(self.store, self.clock(), user, key, "upload", data)
+            if replay:
+                self.store.discard(path)
+                self.store.commit()
+                self.clean()
+                return self.book(user, receipt.result)
+            receipt.result = ident
+            book = self.store.add_book(
+                id=ident, user_id=user.id, title=parsed["title"], author=parsed["author"],
+                size=size + len(cover or b""), cover=bool(cover), chapters=[
+                    dict(title=c["title"], characters=len(c["text"]), duration=0, ready=False)
+                    for c in parsed["chapters"]])
+            self.store.publish(path, self.clock())
+            self.store.commit()
+            return book
+        except Exception as exc:
+            self.store.rollback()
+            self.store.discard(path)
+            self.store.commit()
+            self.clean()
+            if isinstance(exc, Failure):
+                raise
+            raise Failure("unavailable", "Enregistrement impossible.") from None
+
+    def remove(self, user, ident):
+        user = self.store.lock(user.id)
+        Ledger(self.store, self.clock).remove(user, self.book(user, ident))
+        self.store.commit()
+        self.clean()
+
+    def save(self, user, ident, changes):
+        user = self.store.lock(user.id)
+        self.active(user)
+        book = self.book(user, ident)
+        reading = "chapter" in changes
+        if reading:
+            for position in [changes, *changes["bookmarks"]]:
+                chapter(book, position["chapter"])
+        updated = {**book.state, **changes}
+        if updated != book.state:
+            if reading:
+                book.last_read = self.clock()
+            book.state = updated
+        self.store.commit()
+        return book
+
+    def text(self, user, ident, index):
+        self.active(user)
+        book = self.book(user, ident)
+        chapter(book, index)
+        return self.objects.texts(prefix(book))[index]
+
+    def cover(self, user, ident):
+        self.active(user)
+        book = self.book(user, ident)
+        if not book.cover:
+            raise Failure("missing", "Couverture absente.")
+        return self.objects.read(prefix(book) + "cover.jpg")
+
+    def audio_object(self, user, ident, index):
+        self.active(user)
+        book = self.book(user, ident)
+        part = chapter(book, index)
+        if not part["ready"]:
+            raise Failure("missing", "Audio indisponible.")
+        return {"key": prefix(book) + part["file"], "size": part["size"]}
+
+    def audio(self, user, ident, index):
+        return self.objects.read(self.audio_object(user, ident, index)["key"])
+
+    def preview(self, user, ident, key, voice, index):
+        user = self.store.lock(user.id)
+        self.active(user)
+        book = self.book(user, ident)
+        receipt, replay = claim(self.store, self.clock(), user, key, "preview/" + ident,
+                                dict(chapter=index, voice=voice))
+        if replay:
+            if receipt.result == "failed":
+                raise Failure("preview", "Extrait indisponible. Demandez un nouvel extrait.")
+            return self.objects.read(prefix(book) + receipt.result)
+        self.check_voice(voice)
+        chapter(book, index)
+        azure = voice in AZURE_IDS
+        ts = self.clock()
+        if azure and not Ledger(self.store, self.clock).azure_balance(user, ts):
+            raise Failure("payment", "Un solde Azure est nécessaire pour cet extrait.")
+        try:
+            user.previews = count_preview(user.previews, ts)
+        except ValueError as exc:
+            raise Failure("limited", str(exc)) from None
+        filename = "sample-" + uid() + ".mp3"
+        path = prefix(book) + filename
+        self.store.stage(path, receipt.expires)
+        self.store.commit()
+        try:
+            excerpt = self.objects.texts(prefix(book))[index][:430]
+            raw = self.speech.synthesize(excerpt, voice)
+            self.objects.put(path, raw, "audio/mpeg")
+        except Exception as exc:
+            receipt.result = "failed"
+            self.store.commit()
+            detail = str(exc) if isinstance(exc, Failure) else "Extrait indisponible. Demandez un nouvel extrait."
+            raise Failure("preview", detail) from None
+        user = self.store.lock(user.id)
+        receipt.result = filename
+        self.store.generation(user.id, len(excerpt), azure)
+        if not self.store.find(user.id, ident):
+            self.store.discard(path)
+            self.store.commit()
+            self.clean()
+            raise Failure("missing", "Livre introuvable.")
+        self.store.commit()
+        self.active(user)
+        return raw
+
+    def convert(self, user, ident, key, voice, start, end):
+        user = self.store.lock(user.id)
+        self.active(user)
+        book = self.book(user, ident)
+        receipt, replay = claim(self.store, self.clock(), user, key, "convert/" + ident,
+                                dict(voice=voice, start=start, end=end))
+        if replay:
+            return book
+        self.check_voice(voice)
+        job = self.store.job(ident)
+        try:
+            start_conversion(
+                ConversionWriter(Ledger(self.store, self.clock), user, book),
+                [Chapter(c.get("voice"), c["characters"]) for c in book.chapters],
+                voice, start, end, (book.voice, job.pending) if job else None,
+            )
+        except AlreadyConverting:
+            raise Failure("conflict", "Conversion déjà en cours.") from None
+        except ValueError as exc:
+            raise Failure("invalid", str(exc)) from None
+        receipt.result = book.id
+        self.store.commit()
+        return book

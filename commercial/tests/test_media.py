@@ -13,6 +13,7 @@ import pytest
 from PIL import Image
 
 from app import media, storage, voice_trial
+from app.core.errors import Failure
 
 
 @pytest.fixture(autouse=True)
@@ -112,7 +113,7 @@ def test_trial(monkeypatch, tmp_path, with_azure):
         monkeypatch.setenv("AZURE_SPEECH_KEY", "test")
     else:
         monkeypatch.delenv("AZURE_SPEECH_KEY", raising=False)
-    monkeypatch.setattr(media, "_credentials", Mock())
+    monkeypatch.setattr(media.google_speech, "credentials", Mock())
     wav = io.BytesIO()
     with wave.open(wav, "wb") as w:
         w.setparams((1, 2, 24000, 0, "NONE", ""))
@@ -184,7 +185,7 @@ def test_personal_paragraphs_and_failures(monkeypatch):
         raise RuntimeError("unavailable")
 
     monkeypatch.setattr(personal, "_request", unavailable)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(Failure, match="Microsoft Edge est indisponible"):
         media.synthesize("Salut", "edge-fr-FR-HenriNeural")
     assert seen == [("Salut.", "fr-FR-HenriNeural")]
 
@@ -194,7 +195,7 @@ def test_commercial_french_preferences(monkeypatch):
     monkeypatch.delenv("AZURE_SPEECH_KEY", raising=False)
     monkeypatch.setenv("PERSONAL_EDGE", "1")
     monkeypatch.delenv("STRIPE_PRICE_AZURE", raising=False)
-    monkeypatch.setattr(media, "_credentials", Mock())
+    monkeypatch.setattr(media.google_speech, "credentials", Mock())
     media.validate_config()
     assert not any(v["requires_azure"] for v in media.voices())
     assert [v["id"] for v in media.voices(trial=True) if v["lang"] == "fr-FR"] == [
@@ -219,3 +220,9 @@ def test_commercial_french_preferences(monkeypatch):
     for blocked in ("fr-FR-Wavenet-F", "fr-FR-Chirp3-HD-Charon"):
         with pytest.raises(ValueError):
             media.synthesize("Bonjour", blocked)
+
+
+def test_untitled_section_uses_the_whole_first_line():
+    line = "À chaque détour de son voyage, le jeune pilote regardait le ciel en rêvant de rejoindre Paris."
+    book = media.parse_epub(epub({"e/b.xhtml": f"<body><p>{line}</p></body>"}))
+    assert book["chapters"] == [dict(title=line, text=line)]

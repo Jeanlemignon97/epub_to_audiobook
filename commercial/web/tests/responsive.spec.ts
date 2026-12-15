@@ -346,3 +346,64 @@ test("Une réponse perdue conserve la clé après rechargement", async ({
   await expect(page.getByText("Recharges facultatives")).toBeVisible();
   await expect(page.getByText("Pack Azure")).toHaveCount(0);
 });
+
+test("Essai Google local limité par défaut au chapitre choisi", async ({
+  page,
+}) => {
+  const populate = await mock(page);
+  populate();
+  await page.route("**/api/v1/books", (route) =>
+    route.fulfill({
+      json: [
+        {
+          ...book,
+          voice: null,
+          chapters: Array.from({ length: 121 }, (_, i) => ({
+            ...book.chapters[0],
+            title: title + i,
+            ready: false,
+            voice: null,
+          })),
+        },
+      ],
+    }),
+  );
+  await page.route("**/api/v1/voices", (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: "fr-FR-Wavenet-G",
+          label: "Google WaveNet G",
+          lang: "fr-FR",
+          requires_azure: false,
+        },
+      ],
+    }),
+  );
+  await page.goto("/#edit/a");
+  const notice = page.getByText(/peut facturer la synthèse/);
+  await expect(notice).toBeVisible();
+  const from = page.getByRole("combobox", { name: "Du chapitre" });
+  const end = page.getByLabel("Jusqu’au chapitre inclus");
+  await expect(end).toHaveValue("0");
+  await from.selectOption("6");
+  await expect(end).toHaveValue("6");
+  await expect(page.getByText("1 chapitre sélectionné sur 121")).toBeVisible();
+  for (const scale of [1, 1.3])
+    for (const [w, h] of sizes) await check(page, w, h, scale);
+  await end.selectOption("7");
+  await expect(
+    page.getByText("2 chapitres sélectionnés sur 121"),
+  ).toBeVisible();
+  await page.route("**/preview", (route) =>
+    route.fulfill({
+      status: 503,
+      json: {
+        detail: "Accès Google refusé. Vérifiez le projet et la facturation.",
+      },
+    }),
+  );
+  await page.getByRole("button", { name: /Écouter un extrait/ }).click();
+  await expect(page.getByText(/Accès Google refusé/)).toBeVisible();
+  await check(page, 320, 640, 1.3);
+});

@@ -6,11 +6,20 @@ Le convertisseur personnel reste indépendant. L'application commerciale accepte
 
 Le [contrat OpenAPI](openapi.json) décrit les routes sous `/api/v1`. Il génère les types [TypeScript](web/src/contract.ts) et le [client Dart](dart/README.md). Les clients lisent le catalogue, les prix en centimes et les soldes sur `GET /account`, et la liste des voix sur `GET /voices`. Ils n’ont besoin d’aucune clé de synthèse vocale. Une même identité Supabase donne accès à la bibliothèque privée depuis les deux clients.
 
-- [Domaine](app/narration/domain.py) • Catalogue, affectation des crédits, limites des extraits et provisions de coût. Ce code se teste sans réseau ni base de données.
-- [Cas d’usage](app/narration/application.py) • Le démarrage d’une conversion ignore les chapitres déjà générés avec la bonne voix. Il choisit le solde et dépend du contrat `ConversionPort`.
-- [Adaptateur SQL](app/narration/sql.py) • La réservation et la mise en file utilisent la même transaction que le reçu. Le verrou du compte protège les soldes. Les tâches ont un bail et conservent les chapitres terminés.
-- [API](app/books.py) • Authentification par dépendance FastAPI, validation des données, droits, gestion des transactions et réponses HTTP. Les modules de paiement et de bibliothèque contiennent encore du code métier et d’accès aux données. La séparation en couches se poursuit progressivement.
-- [Stockage](app/storage.py) et [synthèse](app/media.py) • Les objets restent privés. Les clés des fournisseurs sont côté serveur.
+Les deux points d’entrée, [FastAPI](app/main.py) et [Cloud Run Jobs](app/jobs.py), utilisent la [même composition](app/composition.py). Un futur client Flutter accède aux fonctions de lecture et de conversion via HTTP. Il n’a besoin d’aucun secret Google, Stripe ou R2.
+
+| Couche | Responsabilité |
+|---|---|
+| [Règles de narration](app/narration/domain.py) et [sélection](app/narration/application.py) | Catalogue, allocation des caractères, limites des extraits et exclusion des chapitres déjà produits avec la bonne voix. |
+| [Bibliothèque](app/core/library.py) et [traitement](app/core/worker.py) | Droits, import, lecture, extraits, file, renouvellement du bail et reprise après interruption. Les appels vocaux sont exécutés hors de la transaction de réservation. |
+| [Compte](app/core/identity.py), [paiements](app/core/commerce.py), [soldes](app/core/ledger.py) et [pilotage](app/core/reporting.py) | Accès, abonnements, réservations, remboursements et marge estimée. La [maintenance](app/core/maintenance.py) gère les rappels et la conservation. |
+| [Contrats internes](app/core/ports.py) | Décrivent le stockage, la synthèse, le paiement et les transactions indépendamment des fournisseurs. |
+| [Adaptateurs](app/adapters/) | SQLAlchemy, Supabase, Stripe, Brevo ou Resend et Google Cloud. Le [stockage](app/storage.py) et le [moteur audio](app/media.py) implémentent les mêmes contrats en local et en hébergement. |
+| [Routes livres](app/books.py), [compte](app/billing.py) et [session](app/auth.py) | Validation HTTP, identité vérifiée, cookies, plages audio et traduction des [erreurs](app/http_errors.py) en réponses HTTP. |
+
+Le [stockage SQL](app/adapters/sql.py) verrouille le compte avant de modifier ses soldes. Le reçu, la réservation et la mise en file sont validés ensemble. Le traitement publie chaque chapitre sous un identifiant unique. Une tâche qui a perdu son bail ne peut pas écraser le résultat d’une autre.
+
+Les [tests d’architecture](tests/test_architecture.py) vérifient les dépendances, la réutilisation d’un extrait sans nouvelle synthèse et le démarrage du traitement sans FastAPI. Les tests d’intégration couvrent les accès simultanés et les clients HTTP.
 
 ## Reprise après une réponse perdue
 
@@ -26,6 +35,6 @@ Créer un UUID par intention utilisateur et l’enregistrer avant le premier env
 | `PUT` préférences, lecture et favoris | État cible | La dernière écriture reçue prévaut. La répétition à l’identique conserve la date de lecture. |
 | `DELETE /books/{id}` | Identifiant de livre | Une seule suppression. Une demande ultérieure peut répondre 404. |
 
-Les [reçus](app/receipts.py) d’import, d’extrait, de conversion et du portail local durent 24 heures par compte. Une clé utilisée pour une autre commande dans ce périmètre donne 409. Si une synthèse est en cours, attendre le délai `Retry-After` avant de réessayer avec la même clé. Après 15 minutes sans résultat, vérifier l’état avant de demander un nouvel extrait. Un échec définitif d’extrait porte `Idempotency-Status: failed`. Un livre supprimé ne peut être restauré par une répétition. Les extraits sont privés et inscrits pour suppression dès leur création. La maintenance purge les reçus expirés.
+Les [reçus](app/core/receipts.py) d’import, d’extrait, de conversion et du portail local durent 24 heures par compte. Une clé utilisée pour une autre commande dans ce périmètre donne 409. Si une synthèse est en cours, attendre le délai `Retry-After` avant de réessayer avec la même clé. Après 15 minutes sans résultat, vérifier l’état avant de demander un nouvel extrait. Un échec définitif d’extrait porte `Idempotency-Status: failed`. Un livre supprimé ne peut être restauré par une répétition. Les extraits sont privés et inscrits pour suppression dès leur création. La maintenance purge les reçus expirés.
 
 Le web conserve une empreinte et la clé dans l’onglet en cas de coupure. Après 24 heures, vérifier la bibliothèque ou le statut de la commande avant un nouvel envoi. Les [commandes Stripe](BILLING.md) ont leur propre registre. Si un traitement s’arrête après un appel vocal externe mais avant l’écriture du chapitre, une reprise peut provoquer un nouvel appel fournisseur. Cette limite doit rester couverte par la provision pour incidents.

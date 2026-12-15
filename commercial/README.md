@@ -22,6 +22,10 @@ Le lancement personnel avec `./commercial/dev` propose **Henri (Microsoft Edge)*
 
 Les voix système restent disponibles hors ligne. Pour désactiver entièrement Edge, lancez `PERSONAL_EDGE=0 ./commercial/dev`. Le mode local fonctionne sans authentification. Ne publiez pas ces ports et ne les ouvrez pas à votre réseau. La base SQLite se trouve dans `commercial/data/library.db`, les textes, couvertures et MP3 privés dans `commercial/data/objects/`. La version commerciale lit les MP3 par chapitre. Continuez à utiliser le convertisseur personnel pour exporter un M4B vers Apple Books. La copie de l’EPUB importé n’est pas conservée. Le lecteur nécessite une connexion au serveur, même une fois installé.
 
+## Tester Google WaveNet G
+
+Suivez le [guide de connexion et d’essai](VOICES.md#essayer-wavenet-g-sur-un-epub-depuis-le-mac). La commande `./commercial/dev --check-wavenet ID_PROJET` vérifie la voix sans transmettre de texte. La commande `./commercial/dev --wavenet ID_PROJET` lance une bibliothèque distincte sur [le port 5174](http://127.0.0.1:5174/). Google peut facturer les extraits et les chapitres générés.
+
 ## API commune
 
 Le [contrat des commandes](PLAN.md) décrit les clés de reprise requises pour les clients web et Dart. Pour une installation existante, appliquer uniquement les migrations manquantes avant la mise à jour hébergée. Livrer le serveur et les clients ensemble. Les anciennes versions qui n’envoient pas de clé recevront une erreur de validation. En local, le démarrage met SQLite à jour automatiquement.

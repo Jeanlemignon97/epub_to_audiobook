@@ -1,5 +1,4 @@
 """Generate one seekable chapter from bounded, escaped speech requests."""
-import base64
 import io
 import os
 import re
@@ -9,46 +8,43 @@ import sys
 import tempfile
 import wave
 from collections.abc import Callable
-from functools import lru_cache
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-import google.auth
 import httpx
 import imageio_ffmpeg
-from google.auth.transport.requests import Request
 
 from . import personal
+from .adapters import google_speech
+from .core.errors import Failure, LeaseLost
 from .narration.domain import AZURE, AZURE_IDS, WAVENET
 from .epub_reader import parse_epub
 
 __all__ = ["parse_epub", "voices", "synthesize", "duration", "validate_config"]
 
 _MAC = sys.platform == "darwin"
-_GOOGLE = "https://eu-texttospeech.googleapis.com/v1/text:synthesize"
 _SYSTEM = {"local-fr": ("Thomas", "fr"), "local-en": ("Samantha", "en-us")}
 _REGIONS = {"francecentral", "westeurope", "northeurope", "germanywestcentral"}
-
-
-@lru_cache(maxsize=1)
-def _credentials():
-    return google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])[0]
 
 
 def validate_config():
     if os.getenv("MODE", "local") == "cloud":
         if os.getenv("AZURE_SPEECH_REGION", "francecentral") not in _REGIONS:
             raise RuntimeError("Région Speech européenne attendue.")
-        _credentials()
+        google_speech.credentials(None)
     elif os.getenv("MODE", "local") != "local":
         raise RuntimeError("MODE invalide")
+    elif google_speech.local_project():
+        google_speech.credentials(google_speech.local_project())
 
 
 def voices(*, trial: bool = False) -> list[dict]:
     if os.getenv("MODE", "local") == "local":
         rows = [("local-fr", "Français · système", "fr-FR"),
                 ("local-en", "English · system", "en-US")]
-        if personal.enabled():
+        if google_speech.local_project():
+            rows = [WAVENET[0]]
+        elif personal.enabled():
             rows = [
                 ("edge-" + name, label + " · Microsoft Edge", name[:5])
                 for name, label in personal.VOICES.items()
@@ -112,13 +108,7 @@ def _cloud(client, chunk, voice):
         response = client.post(f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
                                headers=headers, content=xml.encode())
         return response.raise_for_status().content
-    headers = {}
-    _credentials().before_request(Request(), "POST", _GOOGLE, headers)
-    payload = {"input": {"ssml": f"<speak>{chunk}</speak>"},
-               "voice": {"name": voice, "languageCode": voice[:5]},
-               "audioConfig": {"audioEncoding": "LINEAR16", "sampleRateHertz": 24000}}
-    response = client.post(_GOOGLE, headers=headers, json=payload)
-    return base64.b64decode(response.raise_for_status().json()["audioContent"], validate=True)
+    return google_speech.synthesize(client, chunk, voice)
 
 
 def synthesize(text: str, voice: str, *, before_chunk: Callable[[], None] | None = None,
@@ -126,7 +116,12 @@ def synthesize(text: str, voice: str, *, before_chunk: Callable[[], None] | None
     if voice not in {v["id"] for v in voices(trial=trial)} or not text.strip() or len(text) > 60_000:
         raise ValueError("Texte ou voix invalide.")
     if voice.startswith("edge-"):
-        return personal.synthesize(text, voice.removeprefix("edge-"), before_chunk)
+        try:
+            return personal.synthesize(text, voice.removeprefix("edge-"), before_chunk)
+        except LeaseLost:
+            raise
+        except Exception:
+            raise Failure("provider", "Microsoft Edge est indisponible. Vérifiez Internet et réessayez.") from None
     local = voice in _SYSTEM
     if local:
         # Keep imported text from being interpreted as speech commands.

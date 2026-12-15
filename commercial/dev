@@ -1,24 +1,42 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+unset DATABASE_URL DATA_DIR LISEO_WAVENET_PROJECT
+export MODE=local
+api=8787
+web=5173
+if [ "$#" -ne 0 ]; then
+  if [ "$#" -ne 2 ] || [[ "$1" != --wavenet && "$1" != --check-wavenet ]]; then
+    echo "Usage: ./dev [--wavenet ID_PROJET | --check-wavenet ID_PROJET]" >&2
+    exit 2
+  fi
+  export LISEO_WAVENET_PROJECT="$2" PERSONAL_EDGE=0
+  api=8788
+  web=5174
+fi
 if [ ! -x .venv/bin/python ]; then python3.11 -m venv .venv; fi
 if ! .venv/bin/python -c 'from app.main import app' >/dev/null 2>&1; then
   .venv/bin/python -m pip install -r requirements.txt
+fi
+if [ "$#" -gt 0 ]; then
+  .venv/bin/python -m app.adapters.google_speech
+  if [ "$1" = --check-wavenet ]; then exit 0; fi
+  export DATA_DIR="$PWD/data/wavenet/$LISEO_WAVENET_PROJECT"
+  echo "Essai Google Cloud sur $2. Extraits et conversions potentiellement facturés."
 fi
 export PERSONAL_EDGE="${PERSONAL_EDGE:-1}"
 if [ "$PERSONAL_EDGE" = 1 ] && ! .venv/bin/python -c 'import edge_tts' >/dev/null 2>&1; then
   .venv/bin/python -m pip install -r requirements-personal.txt
 fi
 if [ ! -d web/node_modules ]; then (cd web && npm ci); fi
-unset DATABASE_URL DATA_DIR
-export MODE=local
-.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8787 &
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port "$api" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for i in {1..60}; do
   kill -0 "$pid" || exit 1
-  if curl --silent --fail http://127.0.0.1:8787/health >/dev/null; then break; fi
+  if curl --silent --fail http://127.0.0.1:$api/health >/dev/null && kill -0 "$pid"; then break; fi
+  if [ "$i" = 60 ]; then echo "API indisponible." >&2; exit 1; fi
   sleep .5
 done
 cd web
-VITE_LOCAL=true LOCAL_API=http://127.0.0.1:8787 npm run dev -- --port 5173 --strictPort
+VITE_LOCAL=true LOCAL_API=http://127.0.0.1:$api npm run dev -- --port "$web" --strictPort
