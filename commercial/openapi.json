@@ -274,6 +274,7 @@
           "product": {
             "enum": [
               "essential",
+              "wave",
               "200",
               "400",
               "800"
@@ -457,6 +458,14 @@
           "voice_eur": {
             "title": "Voice Eur",
             "type": "number"
+          },
+          "wave_eur": {
+            "title": "Wave Eur",
+            "type": "number"
+          },
+          "wave_sales": {
+            "title": "Wave Sales",
+            "type": "integer"
           }
         },
         "required": [
@@ -467,6 +476,8 @@
           "churn_rate",
           "recharges",
           "recharges_eur",
+          "wave_sales",
+          "wave_eur",
           "characters",
           "bytes",
           "voice_eur",
@@ -557,12 +568,27 @@
             "additionalProperties": true,
             "title": "Prefs",
             "type": "object"
+          },
+          "wave_days": {
+            "title": "Wave Days",
+            "type": "integer"
+          },
+          "wave_expires_at": {
+            "title": "Wave Expires At",
+            "type": "integer"
+          },
+          "wave_price_cents": {
+            "title": "Wave Price Cents",
+            "type": "integer"
           }
         },
         "required": [
           "email",
           "admin",
           "expires_at",
+          "wave_expires_at",
+          "wave_price_cents",
+          "wave_days",
           "cancel_pending",
           "monthly",
           "packs",
@@ -639,12 +665,17 @@
           "lang": {
             "title": "Lang",
             "type": "string"
+          },
+          "requires_wave": {
+            "title": "Requires Wave",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "label",
-          "lang"
+          "lang",
+          "requires_wave"
         ],
         "title": "Voice",
         "type": "object"

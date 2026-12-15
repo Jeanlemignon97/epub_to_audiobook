@@ -31,6 +31,9 @@ const account = {
   admin: true,
   local: true,
   expires_at: 2000000000,
+  wave_expires_at: 0,
+  wave_price_cents: 299,
+  wave_days: 30,
   monthly: 200000,
   packs: 90000,
   available: 290000,
@@ -39,6 +42,8 @@ const account = {
 const report = {
   month: "2026-12",
   active: 22,
+  wave_sales: 5,
+  wave_eur: 14.95,
   alert: true,
   users: [
     {
@@ -50,14 +55,14 @@ const report = {
     },
   ],
 };
-async function mock(page: Page) {
+async function mock(page: Page, profile = account) {
   let populated = false;
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname.split("/").pop();
     let json: unknown;
     switch (path) {
       case "account":
-        json = account;
+        json = profile;
         break;
       case "books":
         json = populated
@@ -75,13 +80,29 @@ async function mock(page: Page) {
           : [];
         break;
       case "voices":
-        json = [
-          {
-            id: "edge-fr-FR-HenriNeural",
-            label: "Henri · Microsoft Edge",
-            lang: "fr-FR",
-          },
-        ];
+        json = profile.local
+          ? [
+              {
+                id: "edge-fr-FR-HenriNeural",
+                label: "Henri · Microsoft Edge",
+                lang: "fr-FR",
+                requires_wave: false,
+              },
+            ]
+          : [
+              {
+                id: "fr-FR-HenriNeural",
+                label: "Azure Henri",
+                lang: "fr-FR",
+                requires_wave: false,
+              },
+              {
+                id: "fr-FR-Wavenet-G",
+                label: "Google WaveNet G",
+                lang: "fr-FR",
+                requires_wave: true,
+              },
+            ];
         break;
       case "text":
         json = {
@@ -208,6 +229,60 @@ for (const scale of [1, 1.3])
       await action.evaluate((el) => el.scrollIntoView({ block: "center" }));
       await expect(action).toBeInViewport({ ratio: 1 });
     }
+  });
+for (const scale of [1, 1.3])
+  test("Essentiel, option WaveNet et expiration " + scale, async ({ page }) => {
+    test.setTimeout(120000);
+    const profile = { ...account, local: false };
+    const populate = await mock(page, profile);
+    populate();
+    const purchases: string[] = [];
+    await page.route("**/api/v1/checkout", async (r) => {
+      purchases.push(r.request().postDataJSON().product);
+      profile.wave_expires_at = profile.expires_at;
+      await r.fulfill({ json: { url: "" } });
+    });
+    const verify = async () => {
+      for (const [w, h] of sizes) await check(page, w, h, scale);
+    };
+    await page.goto("/#edit/a");
+    const select = page.getByRole("combobox", { name: "Voix" });
+    const preview = page.getByRole("button", { name: /Écouter un extrait/ });
+    const launch = page.getByRole("button", { name: "Lancer la conversion" });
+    await expect(select).toHaveValue("fr-FR-HenriNeural");
+    await expect(page.getByText(/Incluse dans Essentiel/)).toBeVisible();
+    await expect(launch).toBeEnabled();
+    await select.selectOption("fr-FR-Wavenet-G");
+    await expect(preview).toBeDisabled();
+    await expect(launch).toHaveCount(0);
+    await expect(page.getByText(/Option à 2,99.*30 jours/)).toBeVisible();
+    await verify();
+    await page.getByRole("button", { name: "Voir l’option WaveNet" }).click();
+    const buy = page.getByRole("button", {
+      name: /Activer WaveNet.*2,99.*30 jours/,
+    });
+    await expect(buy).toBeEnabled();
+    expect(purchases).toEqual([]);
+    await verify();
+    await buy.click();
+    await expect(page.getByText(/Option active jusqu’au/)).toBeVisible();
+    await expect(buy).toHaveCount(0);
+    expect(purchases).toEqual(["wave"]);
+    await verify();
+    await page.goto("/#edit/a");
+    await select.selectOption("fr-FR-Wavenet-G");
+    await expect(preview).toBeEnabled();
+    await expect(launch).toBeEnabled();
+    profile.wave_expires_at = 0;
+    await page.reload();
+    await select.selectOption("fr-FR-Wavenet-G");
+    await expect(preview).toBeDisabled();
+    await select.selectOption("fr-FR-HenriNeural");
+    await expect(launch).toBeEnabled();
+    profile.expires_at = 0;
+    await page.goto("/?expired#account");
+    await expect(buy).toBeDisabled();
+    expect(purchases).toEqual(["wave"]);
   });
 test("chargement et erreurs", async ({ page }) => {
   let resume!: () => void;

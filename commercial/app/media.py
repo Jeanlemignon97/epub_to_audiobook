@@ -33,8 +33,10 @@ def _credentials():
     return google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])[0]
 
 
-def validate_config():
+def validate_config(*, trial: bool = False):
     if os.getenv("MODE", "local") == "cloud":
+        if not trial and not os.getenv("AZURE_SPEECH_KEY", "").strip():
+            raise RuntimeError("AZURE_SPEECH_KEY est nécessaire pour les voix incluses dans Essentiel.")
         if os.getenv("AZURE_SPEECH_REGION", "francecentral") not in _REGIONS:
             raise RuntimeError("Région Speech européenne attendue.")
         _credentials()
@@ -52,16 +54,20 @@ def voices(*, trial: bool = False) -> list[dict]:
                 for name, label in personal.VOICES.items()
             ] + rows
     else:
-        rows = [("fr-FR-Wavenet-G", "Google WaveNet G", "fr-FR"),
-                ("en-US-Wavenet-C", "Google WaveNet C", "en-US"),
-                ("en-US-Wavenet-D", "Google WaveNet D", "en-US")]
+        rows = []
+        if not trial or os.getenv("AZURE_SPEECH_KEY"):
+            rows.extend([("fr-FR-HenriNeural", "Azure Henri", "fr-FR"),
+                         ("fr-FR-DeniseNeural", "Azure Denise", "fr-FR"),
+                         ("en-US-GuyNeural", "Azure Guy", "en-US"),
+                         ("en-US-JennyNeural", "Azure Jenny", "en-US")])
+        rows.extend([("fr-FR-Wavenet-G", "Google WaveNet G", "fr-FR"),
+                     ("en-US-Wavenet-C", "Google WaveNet C", "en-US"),
+                     ("en-US-Wavenet-D", "Google WaveNet D", "en-US")])
         # Only the operator's short listening trial may use the premium voice.
         if trial:
-            rows.insert(1, ("fr-FR-Chirp3-HD-Charon", "Google Chirp 3 HD · Charon", "fr-FR"))
-        if os.getenv("AZURE_SPEECH_KEY"):
-            rows += [("fr-FR-HenriNeural", "Azure Henri", "fr-FR"),
-                     ("fr-FR-DeniseNeural", "Azure Denise", "fr-FR")]
-    return [dict(id=voice, label=label, lang=lang) for voice, label, lang in rows]
+            rows.append(("fr-FR-Chirp3-HD-Charon", "Google Chirp 3 HD · Charon", "fr-FR"))
+    return [dict(id=voice, label=label, lang=lang, requires_wave="-Wavenet-" in voice)
+            for voice, label, lang in rows]
 
 
 def _chunks(text, say=False):
@@ -105,7 +111,7 @@ def _cloud(client, chunk, voice):
         if region not in _REGIONS:
             raise RuntimeError("Région Speech invalide.")
         xml = ('<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
-               f'xml:lang="fr-FR"><voice name="{voice}">{chunk}</voice></speak>')
+               f'xml:lang="{voice[:5]}"><voice name="{voice}">{chunk}</voice></speak>')
         headers = {"Ocp-Apim-Subscription-Key": os.environ["AZURE_SPEECH_KEY"],
                    "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm",
                    "Content-Type": "application/ssml+xml"}

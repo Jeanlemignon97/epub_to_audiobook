@@ -416,7 +416,7 @@ export interface components {
              * Product
              * @enum {string}
              */
-            product: "essential" | "200" | "400" | "800";
+            product: "essential" | "wave" | "200" | "400" | "800";
             /**
              * Request Id
              * Format: uuid
@@ -494,6 +494,10 @@ export interface components {
             users: components["schemas"]["ReaderUsage"][];
             /** Voice Eur */
             voice_eur: number;
+            /** Wave Eur */
+            wave_eur: number;
+            /** Wave Sales */
+            wave_sales: number;
         };
         /** State */
         State: {
@@ -528,6 +532,12 @@ export interface components {
             prefs: {
                 [key: string]: unknown;
             };
+            /** Wave Days */
+            wave_days: number;
+            /** Wave Expires At */
+            wave_expires_at: number;
+            /** Wave Price Cents */
+            wave_price_cents: number;
         };
         /** Text */
         Text: {
@@ -555,6 +565,8 @@ export interface components {
             label: string;
             /** Lang */
             lang: string;
+            /** Requires Wave */
+            requires_wave: boolean;
         };
     };
     responses: never;

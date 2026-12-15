@@ -71,4 +71,6 @@ export const clock = (sec: number) =>
     .join(":");
 export const active = (expires: number) => expires > Date.now() / 1000;
 export type Account = Omit<Schema["Status"], "prefs"> & { prefs: Prefs };
+export const waveOffer = (a: Account) =>
+  euros(a.wave_price_cents / 100) + " pour " + a.wave_days + " jours";
 export type Report = Schema["Report"];

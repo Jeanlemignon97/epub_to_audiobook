@@ -18,6 +18,7 @@ import {
   clock,
   number,
   message,
+  waveOffer,
   type Book,
   type Account,
   type Voice,
@@ -359,13 +360,16 @@ export function Prepare({
     [url],
   );
   const selected = book.chapters.slice(start, end + 1);
+  const selectedVoice = voices.find((v) => v.id === voice);
+  const waveLocked =
+    selectedVoice?.requires_wave && !active(account.wave_expires_at);
   const count = selected.reduce(
     (sum, c) => sum + (c.voice === voice ? 0 : c.characters),
     0,
   );
   const left = account.available - count;
   async function send(preview: boolean) {
-    if (busy) return;
+    if (busy || !selectedVoice || waveLocked) return;
     audio.current?.pause();
     set(preview ? "preview" : "convert");
     fail("");
@@ -427,13 +431,26 @@ export function Prepare({
                       v.lang.slice(0, 2).toUpperCase()
                     : v.id.startsWith("local-")
                       ? v.label
-                      : (v.lang === "fr-FR" ? "Français" : "Anglais") +
+                      : v.label.replace(/^(Google|Azure) /, "") +
                         " · " +
-                        v.label}
+                        v.lang.slice(0, 2).toUpperCase()}
                 </option>
               ))}
             </select>
           </label>
+          {selectedVoice && !account.local && (
+            <p>
+              <strong>{selectedVoice.label}</strong>
+              {" · "}
+              {waveLocked
+                ? "Option à " +
+                  waveOffer(account) +
+                  ", sans renouvellement automatique."
+                : selectedVoice.requires_wave
+                  ? "Option active"
+                  : "Incluse dans Essentiel"}
+            </p>
+          )}
           {voice.startsWith("edge-") && (
             <p>
               Pour générer l’audio, le texte de l’extrait ou des chapitres
@@ -471,7 +488,7 @@ export function Prepare({
           <Button
             variant="quiet"
             onClick={() => send(true)}
-            disabled={!voice || !!busy}
+            disabled={!selectedVoice || !!busy || waveLocked}
           >
             <Volume2 />
             {busy === "preview"
@@ -503,7 +520,18 @@ export function Prepare({
             </p>
           )}
           <Notice error={error} />
-          {left < 0 ? (
+          {waveLocked ? (
+            <>
+              <p>
+                Pour un nouvel extrait ou une conversion, choisissez une voix
+                Azure incluse ou activez l’option dans votre compte. Vos pistes
+                existantes restent disponibles.
+              </p>
+              <Button onClick={() => go("account")}>
+                Voir l’option WaveNet
+              </Button>
+            </>
+          ) : left < 0 ? (
             <>
               <p>
                 Il vous manque {number(-left)} caractères. Réduisez la sélection
@@ -517,7 +545,7 @@ export function Prepare({
                 Après conversion · {number(left)} caractères
               </p>
               <Button
-                disabled={!!busy || !voice || !count || working(book)}
+                disabled={!!busy || !selectedVoice || !count || working(book)}
                 onClick={() => send(false)}
               >
                 {count

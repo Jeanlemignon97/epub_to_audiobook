@@ -26,9 +26,12 @@ from .db import Account, Base, SessionLocal, get_db, lock_account
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-Product = Literal["essential", "200", "400", "800"]
-PRICES = {"essential": 1499, "200": 499, "400": 899, "800": 1699}
+Product = Literal["essential", "wave", "200", "400", "800"]
+PRICES = {"essential": 1499, "wave": 299, "200": 499, "400": 899, "800": 1699}
 MONTHLY = 400_000
+WAVE_DAYS = 30
+# France Central S1 standard neural speech, budget rate. See BILLING.md.
+AZURE_EUR_PER_MILLION = 13.673
 DAY = 86400
 
 
@@ -139,6 +142,10 @@ def grant(db, user, product, receipt, purchased, period_end=None, *, cancel_pend
         same_period = db.scalar(select(Credit.id).filter_by(
             user_id=user.id, product="essential", expires=period_end))
         amount = 0 if same_period else MONTHLY
+    elif product == "wave":
+        # A non-renewing voice option never grants spendable characters.
+        period_end = purchased + WAVE_DAYS * DAY
+        amount = 0
     else:
         period_end = anniversary(purchased)
         amount = int(product) * 1000
@@ -155,9 +162,16 @@ def ensure_account(db, user):
         grant(db, user, "essential", "initial:" + user.id, ts, ts + 30 * DAY)
 
 
+def wave_expires_at(db, user, ts):
+    return db.scalar(select(Credit.expires).where(
+        Credit.user_id == user.id, Credit.product == "wave",
+        Credit.purchased <= ts, Credit.expires > ts,
+    ).order_by(Credit.expires.desc()).limit(1)) or 0
+
+
 def credits(db, user, ts):
     return db.scalars(select(Credit).where(
-        Credit.user_id == user.id, Credit.expires > ts, Credit.remaining > 0,
+        Credit.user_id == user.id, Credit.expires > ts, Credit.remaining > 0, Credit.product != "wave",
         (Credit.product != "essential") | (Credit.expires == user.expires_at)
     ).order_by((Credit.product == "essential").desc(), Credit.purchased, Credit.id)).all()
 
@@ -218,6 +232,9 @@ class Status(BaseModel):
     email: str
     admin: bool
     expires_at: int
+    wave_expires_at: int
+    wave_price_cents: int
+    wave_days: int
     cancel_pending: bool
     monthly: int
     packs: int
@@ -238,6 +255,8 @@ class Redirect(BaseModel):
 @router.get("/account")
 def account(user: Account = Depends(current), db: Session = Depends(get_db)) -> Status:
     return Status(email=user.email, admin=is_admin(user), expires_at=user.expires_at,
+                  wave_expires_at=wave_expires_at(db, user, now()),
+                  wave_price_cents=PRICES["wave"], wave_days=WAVE_DAYS,
                   cancel_pending=user.cancel_pending, prefs=user.prefs,
                   local=local(), **balance(db, user))
 
@@ -276,7 +295,9 @@ def checkout(body: Purchase, user: Account = Depends(current),
     if subscription and user.expires_at > ts:
         raise HTTPException(409, "Abonnement déjà actif.")
     if not subscription and user.expires_at <= ts:
-        raise HTTPException(402, "Abonnez-vous avant de recharger.")
+        raise HTTPException(402, "Un abonnement actif est nécessaire pour cet achat.")
+    if product == "wave" and wave_expires_at(db, user, ts):
+        raise HTTPException(409, "L’option Google WaveNet est déjà active.")
     key = f"{user.id}:{request_id}"
     order = Order(user_id=user.id, request_id=request_id, product=product, url="", expires=ts)
     if local():
@@ -307,7 +328,7 @@ def checkout(body: Purchase, user: Account = Depends(current),
             payment_method_types=["card"], idempotency_key=key,
             adaptive_pricing={"enabled": False},
             line_items=[dict(price=os.environ["STRIPE_PRICE_" + product.upper()], quantity=1)],
-            success_url=return_url(), cancel_url=return_url())
+            success_url=return_url() + "#account", cancel_url=return_url() + "#account")
         if session.currency != "eur" or session.amount_total != PRICES[product]:
             raise HTTPException(502, "Tarif Stripe invalide.")
         order.session_id = session.id
@@ -492,6 +513,8 @@ class Report(BaseModel):
     churn_rate: float
     recharges: int
     recharges_eur: float
+    wave_sales: int
+    wave_eur: float
     characters: int
     bytes: int
     voice_eur: float
@@ -521,8 +544,10 @@ def admin(user: Account = Depends(current), db: Session = Depends(get_db)) -> Re
     opening = set(db.scalars(select(Credit.user_id).where(
         Credit.product == "essential", Credit.purchased < start, Credit.expires >= start)))
     churn = len(opening - active)
-    packs = db.scalars(select(Credit.cents).where(
-        Credit.product != "essential", Credit.purchased >= start)).all()
+    extras = db.execute(select(Credit.product, Credit.cents).where(
+        Credit.product != "essential", Credit.purchased >= start, Credit.purchased <= ts)).all()
+    packs = [cents for product, cents in extras if product != "wave"]
+    wave = [cents for product, cents in extras if product == "wave"]
     records = {row["user_id"]: row for row in usage(db, start)}
     users = []
     voice = 0.0
@@ -532,15 +557,18 @@ def admin(user: Account = Depends(current), db: Session = Depends(get_db)) -> Re
         cost = row.get("cost_eur")
         estimate = cost is None
         if estimate:
-            cost = 2.2 * max(int(uid in active), chars / MONTHLY)
+            # Budget the whole allowance at the included Azure rate until
+            # measured costs replace the estimate, even for mixed libraries.
+            budget_chars = max(MONTHLY if uid in active else 0, chars)
+            cost = AZURE_EUR_PER_MILLION * budget_chars / 1_000_000
         voice += cost
         users.append(ReaderUsage(id=hashlib.sha256(uid.encode()).hexdigest()[:12],
                                  characters=chars, bytes=row.get("bytes", 0),
                                  voice_eur=round(cost, 2), estimated=estimate))
     count = len(active)
     mrr = count * PRICES["essential"] / 100
-    sales = mrr + sum(packs) / 100
-    stripe_fee = sales * .022 + (count + len(packs)) * .25
+    sales = mrr + (sum(packs) + sum(wave)) / 100
+    stripe_fee = sales * .022 + (count + len(extras)) * .25
     social = sales * .26
     infra = count * .50
     incidents = count * .30
@@ -552,6 +580,7 @@ def admin(user: Account = Depends(current), db: Session = Depends(get_db)) -> Re
         month=month.strftime("%Y-%m"), active=count, mrr_eur=mrr,
         churn=churn, churn_rate=churn / len(opening) if opening else 0,
         recharges=len(packs), recharges_eur=sum(packs) / 100,
+        wave_sales=len(wave), wave_eur=sum(wave) / 100,
         characters=sum(u.characters for u in users), bytes=sum(u.bytes for u in users),
         voice_eur=round(voice, 2), stripe_eur=round(stripe_fee, 2),
         social_eur=round(social, 2), fixed_eur=fixed, infra_eur=infra,

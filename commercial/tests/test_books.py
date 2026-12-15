@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -145,6 +146,40 @@ def test_preview_budget(client):
         assert res.content == b"a" * 430 + b"audio"
     assert c.post(book + "/preview", json=dict(voice="local-fr", chapter=1)).status_code == 429
     assert available(c) == 400000
+
+
+def test_wave_option_gates_generation_but_never_replay(client, monkeypatch):
+    # Keep isolated local storage, simulated checkout and the fake TTS worker.
+    with monkeypatch.context() as m:
+        m.setenv("MODE", "cloud")
+        catalog = media.voices()
+    monkeypatch.setattr(media, "voices", lambda: catalog)
+    book = upload(client)
+    voices = client.get(API + "/voices").json()
+    assert voices[0]["id"] == "fr-FR-HenriNeural" and not voices[0]["requires_wave"]
+    wave = dict(voice="fr-FR-Wavenet-G", start=0, end=0)
+    sample = dict(voice=wave["voice"], chapter=0)
+    assert client.post(book + "/preview", json=sample).status_code == 402
+    for v in voices:
+        if v["requires_wave"]:
+            assert client.post(book + "/convert", json=dict(wave, voice=v["id"])).status_code == 402
+    assert available(client) == 400_000 and not books.run_job()
+    assert client.post(book + "/convert", json=dict(wave, voice=voices[0]["id"])).is_success
+    assert books.run_job() and available(client) == 399_500
+    pay = dict(product="wave", request_id=str(uuid4()))
+    assert client.post(API + "/checkout", json=pay).is_success
+    assert client.post(book + "/preview", json=sample).is_success
+    assert available(client) == 399_500
+    assert client.post(book + "/convert", json=wave).is_success
+    assert available(client) == 399_000
+    with db.SessionLocal.begin() as s:
+        receipt = s.query(billing.Credit).filter_by(product="wave").one()
+        receipt.expires = db.now()
+    assert books.run_job()
+    assert client.get(book + "/chapters/0/audio").is_success
+    assert client.post(book + "/preview", json=sample).status_code == 402
+    assert client.post(book + "/convert", json=dict(wave, end=1)).status_code == 402
+    assert available(client) == 399_000
 
 
 def test_remote_session(client, monkeypatch):

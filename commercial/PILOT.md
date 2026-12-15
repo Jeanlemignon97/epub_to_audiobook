@@ -17,12 +17,12 @@ Chaque lecteur choisit un texte dont il détient les droits. Faire écouter les 
 | Compréhension | Note sur 5, pauses, noms propres et prononciations gênantes |
 | Confort | Note après quinze minutes, fatigue ou arrêt anticipé |
 | Navigation | Temps pour retrouver un court passage, écart de reprise en secondes |
-| Intention d’achat | Souhait de payer 14,99 € pour 400 000 caractères, raison du choix |
+| Intention d’achat | Comparer 14,99 € et 19,99 € pour 400 000 caractères avec Azure, puis évaluer séparément l’intérêt pour WaveNet à 2,99 € pendant 30 jours |
 | Fidélisation | Retour volontaire après une semaine et après un mois |
 
 ## Suivi de la marge
 
-Le modèle de référence simule 6,01 € par abonné avec 22 abonnés et 6,19 € avec 25, avant impôt et en l’absence de TVA. À 25 abonnés, environ 4,82 € de dépenses mensuelles supplémentaires suffisent à absorber la marge de sécurité. Recalculer avec les factures d’infrastructure, le support, les cotisations, la CFE et le régime fiscal réels.
+Avec 25 abonnés à 14,99 €, 400 000 caractères consommés par personne au tarif Azure et aucune vente supplémentaire, les [hypothèses de gestion](BILLING.md#estimation-de-gestion) donnent environ 2,92 € par abonné avant impôt et sans TVA. Le seuil de 6 € ne serait atteint à ce tarif qu’avec un coût vocal moyen de 2,39 € ou moins. À 19,99 € le scénario de pleine consommation donne environ 6,51 €. Ce second prix reste une hypothèse. Recalculer avec les factures d’infrastructure, le support, les cotisations, la CFE et le régime fiscal réels.
 
 Pour remplacer la provision vocale par des montants mensuels attribués aux comptes, préparez un CSV privé avec l’en-tête `month,id,voice_eur`. Utilisez le mois UTC au format AAAA-MM, l’identifiant pseudonymisé du tableau de bord et un montant en euros avec point décimal. Exécutez `python -m app.voice_costs fichier.csv` dans l’environnement de la base concernée. L’import remplace le montant fourni pour le mois, sans ajouter deux fois la dépense. N’envoyez aucun CSV au dépôt. Rapprochez le total des factures des fournisseurs.
 

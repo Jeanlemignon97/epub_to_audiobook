@@ -106,7 +106,7 @@ def test_reminders_and_purge(store, monkeypatch):
     assert db.scalar(select(b.Credit.cents)) == 1499
 
 
-@pytest.mark.parametrize("count,margin", [(21, 5.94), (22, 6.01), (25, 6.19)])
+@pytest.mark.parametrize("count,margin", [(21, 2.67), (22, 2.74), (25, 2.92)])
 def test_budget(store, monkeypatch, count, margin):
     db, user = store
     monkeypatch.setattr(books, "usage", lambda db, ts: [], raising=False)
@@ -115,11 +115,47 @@ def test_budget(store, monkeypatch, count, margin):
         db.add(b.Account(id=str(uuid4()), email="b@example.test", expires_at=user.expires_at))
     status = b.admin(user, db)
     assert status.margin_eur == margin
-    assert status.alert == (count < 22)
+    assert status.alert
     assert LOCAL_ID not in str(status) and "example.test" not in str(status)
-    assert status.voice_eur == round(2.2 * count, 2)
+    assert status.voice_eur == round(5.4692 * count, 2)
     with pytest.raises(HTTPException):
         b.admin(b.Account(id=str(uuid4())), db)
+
+
+def test_wave_is_personal_time_limited_and_separate_from_characters(store, monkeypatch):
+    db, user = store
+    ts = b.now()
+    monkeypatch.setattr(b, "now", lambda: ts)
+    with pytest.raises(HTTPException) as error:
+        b.checkout(purchase("wave"), user, db)
+    assert error.value.status_code == 402
+    b.grant(db, user, "essential", "sub1", ts, ts + b.DAY)
+    before = b.admin(user, db)
+    order = purchase("wave")
+    for _ in range(2):
+        b.checkout(order, user, db)
+    status = b.account(user, db)
+    expiry = ts + 30 * b.DAY
+    assert status.wave_expires_at == expiry
+    assert status.wave_days == 30 and status.wave_price_cents == 299
+    assert status.available == status.monthly == 400_000 and status.packs == 0
+    assert b.wave_expires_at(db, b.Account(id="other"), ts) == 0
+    report = b.admin(user, db)
+    assert report.wave_sales == 1 and report.wave_eur == 2.99
+    assert report.mrr_eur == before.mrr_eur == 14.99
+    assert not report.recharges and not report.recharges_eur
+    assert report.net_eur - before.net_eur == pytest.approx(2.99 * .718 - .25, abs=.01)
+    with pytest.raises(HTTPException) as error:
+        b.checkout(purchase("wave"), user, db)
+    assert error.value.status_code == 409
+    ts += b.DAY
+    assert not b.account(user, db).available
+    b.checkout(purchase("essential"), user, db)
+    assert b.account(user, db).wave_expires_at == expiry
+    ts = expiry
+    assert not b.account(user, db).wave_expires_at
+    b.checkout(purchase("wave"), user, db)
+    assert b.account(user, db).wave_expires_at == expiry + 30 * b.DAY
 
 
 def cloud(monkeypatch):
@@ -189,6 +225,19 @@ def test_webhook_and_checkout(store, monkeypatch):
         for _ in range(2):
             assert send("checkout.session.completed", session) == 200
         assert db.scalar(select(b.Order.expires)) == 0
+        monkeypatch.setattr(b.stripe.checkout.Session, "create", lambda **kw: SimpleNamespace(
+            url="https://checkout.stripe.com/wave", id="cs_wave", expires_at=ts + 86400,
+            currency="eur", amount_total=299))
+        b.checkout(purchase("wave"), user, db)
+        wave = dict(session, id="cs_wave", amount_total=299)
+        for invalid in [dict(payment_status="unpaid"), dict(amount_total=298), dict(currency="usd"),
+                        dict(id="other"), dict(customer="other")]:
+            assert send("checkout.session.completed", {**wave, **invalid}) == 200
+            assert not b.wave_expires_at(db, user, ts)
+        for _ in range(2):
+            assert send("checkout.session.completed", wave) == 200
+        assert b.wave_expires_at(db, user, ts) == ts + 30 * b.DAY
+        assert len(db.scalars(select(b.Credit).filter_by(product="wave")).all()) == 1
         assert send("customer.subscription.deleted", sub) == 200
         assert user.cancel_pending and b.balance(db, user)["available"] == 1200000
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_invalid")
@@ -241,7 +290,7 @@ def test_reactivation_before_next_cleanup(store, monkeypatch, days, purged):
     assert b.balance(db, user) == dict(monthly=400000, packs=200000, available=600000)
 
 
-@pytest.mark.parametrize("product", ["200", "essential"])
+@pytest.mark.parametrize("product", ["200", "essential", "wave"])
 def test_open_checkout_reused_across_concurrent_requests(store, monkeypatch, product):
     db, user = store
     cloud(monkeypatch)
@@ -269,6 +318,9 @@ def test_open_checkout_reused_across_concurrent_requests(store, monkeypatch, pro
         assert list(pool.map(start, requests)) == ["https://example.test/1"] * 2
     assert len(issued) == 1
     assert issued[0]["api_key"].startswith("sk_test_")
+    if product == "wave":
+        assert issued[0]["mode"] == "payment"
+        assert issued[0]["line_items"] == [dict(price="price_wave", quantity=1)]
     future = b.now() + 2 * b.DAY
     monkeypatch.setattr(b, "now", lambda: future)
     assert [start(r) for r in requests] == ["https://example.test/1"] * 2

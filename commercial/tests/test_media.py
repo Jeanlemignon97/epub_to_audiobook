@@ -193,13 +193,27 @@ def test_commercial_french_preferences(monkeypatch):
     monkeypatch.setenv("MODE", "cloud")
     monkeypatch.delenv("AZURE_SPEECH_KEY", raising=False)
     monkeypatch.setenv("PERSONAL_EDGE", "1")
-    regular = [v["id"] for v in media.voices()]
-    assert regular[0] == "fr-FR-Wavenet-G"
-    assert "fr-FR-Wavenet-F" not in regular
-    assert "fr-FR-Chirp3-HD-Charon" not in regular
+    with pytest.raises(RuntimeError, match="AZURE_SPEECH_KEY"):
+        media.validate_config()
     assert [v["id"] for v in media.voices(trial=True) if v["lang"] == "fr-FR"] == [
         "fr-FR-Wavenet-G", "fr-FR-Chirp3-HD-Charon"
     ]
+    monkeypatch.setenv("AZURE_SPEECH_KEY", "example")
+    monkeypatch.setattr(media, "_credentials", Mock())
+    media.validate_config()
+    regular = [v["id"] for v in media.voices()]
+    assert regular[0] == "fr-FR-HenriNeural"
+    assert {v["id"] for v in media.voices() if v["requires_wave"]} == {
+        "fr-FR-Wavenet-G", "en-US-Wavenet-C", "en-US-Wavenet-D"
+    }
+    assert {v["id"] for v in media.voices() if not v["requires_wave"]} == {
+        "fr-FR-HenriNeural", "fr-FR-DeniseNeural", "en-US-GuyNeural", "en-US-JennyNeural"
+    }
+    assert "fr-FR-Wavenet-F" not in regular
+    assert "fr-FR-Chirp3-HD-Charon" not in regular
+    client = Mock()
+    media._cloud(client, "Hello.", "en-US-GuyNeural")
+    assert b'xml:lang="en-US"' in client.post.call_args.kwargs["content"]
     for blocked in ("fr-FR-Wavenet-F", "fr-FR-Chirp3-HD-Charon"):
         with pytest.raises(ValueError):
             media.synthesize("Bonjour", blocked)

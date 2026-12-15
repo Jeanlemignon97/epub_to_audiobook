@@ -5,6 +5,7 @@ import {
   message,
   number,
   request,
+  waveOffer,
   type Account,
   type Report,
 } from "./api";
@@ -30,6 +31,7 @@ export function Plan({
     [error, fail] = useState(""),
     [note, show] = useState("");
   const ok = active(a.expires_at);
+  const wave = active(a.wave_expires_at);
   async function pay(product: string) {
     if (busy) return;
     const key = "checkout-" + product;
@@ -68,6 +70,11 @@ export function Plan({
             <p>
               400 000 caractères par mois, soit environ 7 h 24 d’audio. Le solde
               mensuel ne se reporte pas.
+            </p>
+            <p>
+              {a.local ? "Dans la version hébergée, " : ""}
+              Azure Henri et Denise sont inclus en français, Guy et Jenny en
+              anglais.
             </p>
             {ok ? (
               <>
@@ -115,6 +122,40 @@ export function Plan({
             )}
             {note && <p role="status">{note}</p>}
             <Notice error={error} />
+          </section>
+          <section className="flow">
+            <h2>Option Google WaveNet</h2>
+            <p>
+              {a.local &&
+                "Simulation uniquement. Les voix Google sont disponibles dans la version hébergée. "}
+              Choisissez WaveNet G en français ou C et D en anglais. L’option
+              utilise votre solde de caractères.
+            </p>
+            {wave ? (
+              <strong className="accent">
+                {ok
+                  ? "Option active jusqu’au "
+                  : "Option suspendue, valable jusqu’au "}
+                {new Date(a.wave_expires_at * 1000).toLocaleString("fr-FR", {
+                  dateStyle: "long",
+                  timeStyle: "short",
+                })}
+              </strong>
+            ) : (
+              <Button
+                variant="quiet"
+                disabled={!ok || busy}
+                onClick={() => pay("wave")}
+              >
+                {a.local ? "Simuler l’option" : "Activer WaveNet"} ·{" "}
+                {waveOffer(a)}
+              </Button>
+            )}
+            <p>
+              Paiement unique, sans renouvellement automatique. Abonnement actif
+              requis. Après la fin de l’option, vos audios restent disponibles
+              avec Essentiel.
+            </p>
           </section>
           <p>{a.email}</p>
           {!a.local && (
@@ -183,6 +224,7 @@ export function Admin() {
       number(r.churn) + " (" + number(r.churn_rate * 100) + " %)",
     ],
     ["Recharges (" + r.recharges + ")", euros(r.recharges_eur)],
+    ["Options WaveNet (" + r.wave_sales + ")", euros(r.wave_eur)],
     ["Caractères générés", number(r.characters)],
     ["Stockage", number(r.bytes / 1e6) + " Mo"],
     ["Voix", euros(r.voice_eur)],

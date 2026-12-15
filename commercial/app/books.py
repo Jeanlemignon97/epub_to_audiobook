@@ -53,6 +53,7 @@ class Voice(BaseModel):
     id: str
     label: str
     lang: str
+    requires_wave: bool
 
 
 class Preview(BaseModel):
@@ -126,9 +127,13 @@ def _texts(book):
     return json.loads(storage.read(_prefix(book) + "texts.json"))
 
 
-def _check_voice(voice):
-    if not any(item["id"] == voice for item in media.voices()):
+def _check_voice(db, user, voice):
+    _active(user)
+    selected = next((v for v in media.voices() if v["id"] == voice), None)
+    if not selected:
         raise HTTPException(422, "Voix indisponible.")
+    if selected["requires_wave"] and not billing.wave_expires_at(db, user, now()):
+        raise HTTPException(402, "Activez l’option Google WaveNet dans Mon compte ou choisissez une voix incluse.")
 
 
 def _clean():
@@ -333,9 +338,8 @@ def audio(id: str, index: int, db: DB, user: MediaReader,
 
 @router.post("/books/{id}/preview", response_class=Response, responses={200: MP3})
 def preview(id: str, data: Preview, db: DB, user: Reader):
-    _check_voice(data.voice)
     user = lock_account(db, user.id)
-    _active(user)
+    _check_voice(db, user, data.voice)
     book = _book(db, user, id)
     _chapter(book, data.chapter)
     recent = [t for t in user.previews if t > now() - 3600]
@@ -357,9 +361,8 @@ def preview(id: str, data: Preview, db: DB, user: Reader):
 
 @router.post("/books/{id}/convert")
 def convert(id: str, data: Convert, db: DB, user: Reader) -> Book:
-    _check_voice(data.voice)
     user = lock_account(db, user.id)
-    _active(user)
+    _check_voice(db, user, data.voice)
     book = _book(db, user, id)
     if not data.start <= data.end < len(book.chapters):
         raise HTTPException(422, "Choisissez une plage de chapitres valide.")
