@@ -25,18 +25,18 @@ def main():
     args = parser.parse_args()
     if not args.paid:
         print(SAMPLE)
-        print("Aucun appel. Utilisez --paid pour générer les quatre voix facturées.")
+        print("Aucun appel. Utilisez --paid pour comparer WaveNet G et Charon, ainsi que Henri et Denise si Azure est configuré.")
         return
-    if os.getenv("MODE") != "cloud" or not os.getenv("AZURE_SPEECH_KEY"):
-        parser.error("MODE=cloud et les deux fournisseurs sont requis.")
+    if os.getenv("MODE") != "cloud":
+        parser.error("MODE=cloud et les identifiants Google sont requis.")
     media.validate_config()
-    voices = [v["id"] for v in media.voices() if v["lang"] == "fr-FR"]
+    voices = [v["id"] for v in media.voices(trial=True) if v["lang"] == "fr-FR"]
     secrets.SystemRandom().shuffle(voices)
     args.folder.mkdir(mode=0o700)
-    mapping = dict(zip("ABCD", voices, strict=True))
+    mapping = dict(zip("ABCD"[:len(voices)], voices, strict=True))
     (args.folder / "resultats.json").write_text(json.dumps(mapping))
     for label, voice in mapping.items():
-        (args.folder / f"{label}.mp3").write_bytes(media.synthesize(SAMPLE, voice))
+        (args.folder / f"{label}.mp3").write_bytes(media.synthesize(SAMPLE, voice, trial=True))
 
 
 if __name__ == "__main__":

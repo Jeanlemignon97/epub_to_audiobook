@@ -105,9 +105,13 @@ def test_local():
     assert 1 < media.duration(audio) < 10
 
 
-def test_trial(monkeypatch, tmp_path):
+@pytest.mark.parametrize("with_azure", [False, True])
+def test_trial(monkeypatch, tmp_path, with_azure):
     monkeypatch.setenv("MODE", "cloud")
-    monkeypatch.setenv("AZURE_SPEECH_KEY", "test")
+    if with_azure:
+        monkeypatch.setenv("AZURE_SPEECH_KEY", "test")
+    else:
+        monkeypatch.delenv("AZURE_SPEECH_KEY", raising=False)
     monkeypatch.setattr(media, "_credentials", Mock())
     wav = io.BytesIO()
     with wave.open(wav, "wb") as w:
@@ -134,8 +138,12 @@ def test_trial(monkeypatch, tmp_path):
     assert not seen
     sys.argv.append("--paid")
     voice_trial.main()
-    assert len(seen) == 4 and len(set(seen)) == 2
-    assert len(list(folder.glob("*.mp3"))) == 4
+    expected = {"fr-FR-Wavenet-G", "fr-FR-Chirp3-HD-Charon"}
+    if with_azure:
+        expected.update({"fr-FR-HenriNeural", "fr-FR-DeniseNeural"})
+    assert set(json.loads((folder / "resultats.json").read_text()).values()) == expected
+    assert len(seen) == len(expected) and len(set(seen)) == (2 if with_azure else 1)
+    assert len(list(folder.glob("*.mp3"))) == len(expected)
     assert media.duration((folder / "A.mp3").read_bytes()) == pytest.approx(1, abs=0.01)
     for chunk in media._chunks('á 😊 <audio src="attacker"/>&' * 1000):
         assert len(chunk.encode()) < 4400 and "<audio" not in chunk
@@ -179,3 +187,19 @@ def test_personal_paragraphs_and_failures(monkeypatch):
     with pytest.raises(RuntimeError):
         media.synthesize("Salut", "edge-fr-FR-HenriNeural")
     assert seen == [("Salut.", "fr-FR-HenriNeural")]
+
+
+def test_commercial_french_preferences(monkeypatch):
+    monkeypatch.setenv("MODE", "cloud")
+    monkeypatch.delenv("AZURE_SPEECH_KEY", raising=False)
+    monkeypatch.setenv("PERSONAL_EDGE", "1")
+    regular = [v["id"] for v in media.voices()]
+    assert regular[0] == "fr-FR-Wavenet-G"
+    assert "fr-FR-Wavenet-F" not in regular
+    assert "fr-FR-Chirp3-HD-Charon" not in regular
+    assert [v["id"] for v in media.voices(trial=True) if v["lang"] == "fr-FR"] == [
+        "fr-FR-Wavenet-G", "fr-FR-Chirp3-HD-Charon"
+    ]
+    for blocked in ("fr-FR-Wavenet-F", "fr-FR-Chirp3-HD-Charon"):
+        with pytest.raises(ValueError):
+            media.synthesize("Bonjour", blocked)

@@ -42,7 +42,7 @@ def validate_config():
         raise RuntimeError("MODE invalide")
 
 
-def voices() -> list[dict]:
+def voices(*, trial: bool = False) -> list[dict]:
     if os.getenv("MODE", "local") == "local":
         rows = [("local-fr", "Français · système", "fr-FR"),
                 ("local-en", "English · system", "en-US")]
@@ -52,10 +52,12 @@ def voices() -> list[dict]:
                 for name, label in personal.VOICES.items()
             ] + rows
     else:
-        rows = [("fr-FR-Wavenet-F", "Google WaveNet F", "fr-FR"),
-                ("fr-FR-Wavenet-G", "Google WaveNet G", "fr-FR"),
+        rows = [("fr-FR-Wavenet-G", "Google WaveNet G", "fr-FR"),
                 ("en-US-Wavenet-C", "Google WaveNet C", "en-US"),
                 ("en-US-Wavenet-D", "Google WaveNet D", "en-US")]
+        # Only the operator's short listening trial may use the premium voice.
+        if trial:
+            rows.insert(1, ("fr-FR-Chirp3-HD-Charon", "Google Chirp 3 HD · Charon", "fr-FR"))
         if os.getenv("AZURE_SPEECH_KEY"):
             rows += [("fr-FR-HenriNeural", "Azure Henri", "fr-FR"),
                      ("fr-FR-DeniseNeural", "Azure Denise", "fr-FR")]
@@ -119,8 +121,9 @@ def _cloud(client, chunk, voice):
     return base64.b64decode(response.raise_for_status().json()["audioContent"], validate=True)
 
 
-def synthesize(text: str, voice: str, *, before_chunk: Callable[[], None] | None = None) -> bytes:
-    if voice not in {v["id"] for v in voices()} or not text.strip() or len(text) > 60_000:
+def synthesize(text: str, voice: str, *, before_chunk: Callable[[], None] | None = None,
+               trial: bool = False) -> bytes:
+    if voice not in {v["id"] for v in voices(trial=trial)} or not text.strip() or len(text) > 60_000:
         raise ValueError("Texte ou voix invalide.")
     if voice.startswith("edge-"):
         return personal.synthesize(text, voice.removeprefix("edge-"), before_chunk)
