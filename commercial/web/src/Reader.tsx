@@ -170,6 +170,16 @@ export function Reader({ book, prefs, settings, save, close }: Props) {
             <div>
               <h1>{book.title}</h1>
               <p>{book.author}</p>
+              {track.voice?.startsWith("edge-") && (
+                <p className="accent">
+                  Voix ·{" "}
+                  {track.voice
+                    .split("-")
+                    .at(-1)
+                    ?.replace(/Neural$/, "")}{" "}
+                  (Microsoft Edge)
+                </p>
+              )}
             </div>
           </div>
           <label>

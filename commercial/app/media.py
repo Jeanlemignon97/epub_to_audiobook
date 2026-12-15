@@ -18,6 +18,7 @@ import httpx
 import imageio_ffmpeg
 from google.auth.transport.requests import Request
 
+from . import personal
 from .epub_reader import parse_epub
 
 __all__ = ["parse_epub", "voices", "synthesize", "duration", "validate_config"]
@@ -45,6 +46,11 @@ def voices() -> list[dict]:
     if os.getenv("MODE", "local") == "local":
         rows = [("local-fr", "Français · système", "fr-FR"),
                 ("local-en", "English · system", "en-US")]
+        if personal.enabled():
+            rows = [
+                ("edge-" + name, label + " · Microsoft Edge", name[:5])
+                for name, label in personal.VOICES.items()
+            ] + rows
     else:
         rows = [("fr-FR-Wavenet-F", "Google WaveNet F", "fr-FR"),
                 ("fr-FR-Wavenet-G", "Google WaveNet G", "fr-FR"),
@@ -116,6 +122,8 @@ def _cloud(client, chunk, voice):
 def synthesize(text: str, voice: str, *, before_chunk: Callable[[], None] | None = None) -> bytes:
     if voice not in {v["id"] for v in voices()} or not text.strip() or len(text) > 60_000:
         raise ValueError("Texte ou voix invalide.")
+    if voice.startswith("edge-"):
+        return personal.synthesize(text, voice.removeprefix("edge-"), before_chunk)
     local = voice in _SYSTEM
     if local:
         # Keep imported text from being interpreted as speech commands.

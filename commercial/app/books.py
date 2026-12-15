@@ -347,6 +347,8 @@ def preview(id: str, data: Preview, db: DB, user: Reader):
     try:
         raw = media.synthesize(excerpt, data.voice)
     except Exception:
+        if data.voice.startswith("edge-"):
+            raise HTTPException(503, "Microsoft Edge est indisponible. Vérifiez Internet et réessayez.") from None
         raise HTTPException(503, "Extrait indisponible.") from None
     db.add(Generation(user_id=user.id, characters=len(excerpt)))
     db.commit()

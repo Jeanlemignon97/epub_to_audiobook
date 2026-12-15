@@ -8,7 +8,7 @@ const book = {
   author: "Évangéline du Pays des grandes îles",
   status: "ready",
   cover: false,
-  voice: "fr",
+  voice: "edge-fr-FR-HenriNeural",
   progress: 100,
   state: {
     chapter: 0,
@@ -17,7 +17,13 @@ const book = {
     bookmarks: [{ chapter: 0, position: 12 }],
   },
   chapters: [
-    { title, characters: 35000, ready: true, duration: 3500, voice: "fr" },
+    {
+      title,
+      characters: 35000,
+      ready: true,
+      duration: 3500,
+      voice: "edge-fr-FR-HenriNeural",
+    },
   ],
 };
 const account = {
@@ -69,7 +75,13 @@ async function mock(page: Page) {
           : [];
         break;
       case "voices":
-        json = [{ id: "fr", label: "Français · Camille" }];
+        json = [
+          {
+            id: "edge-fr-FR-HenriNeural",
+            label: "Henri · Microsoft Edge",
+            lang: "fr-FR",
+          },
+        ];
         break;
       case "text":
         json = {

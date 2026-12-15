@@ -167,7 +167,7 @@ function Workspace({ logout }: { logout: () => void }) {
       <main className="shell flow">
         <div className="testmode">
           {account.local
-            ? "Version locale · Voix de cet ordinateur et paiements simulés"
+            ? "Version personnelle · Paiements simulés"
             : "Bêta privée · Paiements de test"}
         </div>
         {error && (

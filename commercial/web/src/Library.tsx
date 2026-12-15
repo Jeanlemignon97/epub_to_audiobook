@@ -204,9 +204,7 @@ export function Library({ books, account, go, refresh }: ShelfProps) {
                           variant={playable(b) ? "ghost" : "primary"}
                           onClick={() => go("edit", b.id)}
                         >
-                          {playable(b)
-                            ? "Convertir d’autres passages"
-                            : "Préparer"}
+                          {playable(b) ? "Voix et chapitres" : "Préparer"}
                           <ChevronRight />
                         </Button>
                       )}
@@ -423,15 +421,26 @@ export function Prepare({
             >
               {voices.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.id.startsWith("local-")
-                    ? v.label
-                    : (v.lang === "fr-FR" ? "Français" : "Anglais") +
-                      " · " +
-                      v.label}
+                  {v.id.startsWith("edge-")
+                    ? v.label.split(" · ")[0] +
+                      " · Edge " +
+                      v.lang.slice(0, 2).toUpperCase()
+                    : v.id.startsWith("local-")
+                      ? v.label
+                      : (v.lang === "fr-FR" ? "Français" : "Anglais") +
+                        " · " +
+                        v.label}
                 </option>
               ))}
             </select>
           </label>
+          {voice.startsWith("edge-") && (
+            <p>
+              Pour générer l’audio, le texte de l’extrait ou des chapitres
+              choisis est envoyé à Microsoft. Les voix système fonctionnent hors
+              ligne.
+            </p>
+          )}
           <label>
             Du chapitre
             <select

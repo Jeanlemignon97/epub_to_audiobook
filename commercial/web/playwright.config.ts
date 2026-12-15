@@ -14,7 +14,12 @@ export default defineConfig({
     {
       command:
         "cd .. && .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8789",
-      env: { MODE: "local", DATA_DIR: data, DATABASE_URL: "" },
+      env: {
+        MODE: "local",
+        PERSONAL_EDGE: "0",
+        DATA_DIR: data,
+        DATABASE_URL: "",
+      },
       url: "http://127.0.0.1:8789/health",
     },
     {

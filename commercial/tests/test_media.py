@@ -139,3 +139,43 @@ def test_trial(monkeypatch, tmp_path):
     assert media.duration((folder / "A.mp3").read_bytes()) == pytest.approx(1, abs=0.01)
     for chunk in media._chunks('á 😊 <audio src="attacker"/>&' * 1000):
         assert len(chunk.encode()) < 4400 and "<audio" not in chunk
+
+
+def test_personal_voices_never_appear_in_cloud(monkeypatch):
+    monkeypatch.setenv("PERSONAL_EDGE", "1")
+    assert media.voices()[0]["id"] == "edge-fr-FR-HenriNeural"
+    assert {"edge-fr-FR-DeniseNeural", "edge-en-US-GuyNeural", "local-fr"} <= {
+        v["id"] for v in media.voices()
+    }
+    monkeypatch.setenv("MODE", "cloud")
+    monkeypatch.setenv("AZURE_SPEECH_KEY", "example")
+    assert all(not v["id"].startswith("edge-") for v in media.voices())
+    with pytest.raises(ValueError):
+        media.synthesize("Bonjour", "edge-fr-FR-HenriNeural")
+    monkeypatch.setenv("MODE", "local")
+    monkeypatch.setenv("PERSONAL_EDGE", "0")
+    assert media.voices()[0]["id"] == "local-fr"
+
+
+def test_personal_paragraphs_and_failures(monkeypatch):
+    monkeypatch.setenv("PERSONAL_EDGE", "1")
+    from app.personal import chunks
+    import app.personal as personal
+
+    text = "Le départ\n\nLa mer et le soleil\nBonjour !\n" + "L’été est là. " * 1200
+    pieces = list(chunks(text))
+    assert len(pieces) > 1
+    assert pieces[0].startswith("Le départ.\n\nLa mer et le soleil.\n\nBonjour !")
+    assert all(len(p.encode()) <= 3000 for p in pieces)
+    assert sum(p.count("L’été") for p in pieces) == 1200
+    assert "<break" not in "".join(pieces)
+    seen = []
+
+    async def unavailable(text, provider_voice):
+        seen.append((text, provider_voice))
+        raise RuntimeError("unavailable")
+
+    monkeypatch.setattr(personal, "_request", unavailable)
+    with pytest.raises(RuntimeError):
+        media.synthesize("Salut", "edge-fr-FR-HenriNeural")
+    assert seen == [("Salut.", "fr-FR-HenriNeural")]

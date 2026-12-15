@@ -2,7 +2,9 @@
 
 Depuis `commercial/`, lancez `.venv/bin/python -m app.voice_trial data/ecoute` pour afficher le texte original de l’essai, sans appel réseau. Les extraits de la bibliothèque utilisent quant à eux le début du chapitre sélectionné.
 
-En mode local, le serveur utilise les voix installées de macOS (`say`, Thomas et Samantha) ou `espeak-ng` ou `espeak` sous Linux. Il encode les chapitres en MP3 mono à 24 kHz et 64 kbit/s avec le binaire de `imageio-ffmpeg`. Les fichiers restent dans `DATA_DIR/objects`, par défaut `data/objects`. Ces voix servent aux essais techniques. Avant la diffusion commerciale, vérifiez les droits sur les voix et les obligations de redistribution des binaires.
+Le lanceur personnel active Henri, Denise et Guy avec `edge-tts` et une connexion Internet. L’extrait ou le texte sélectionné quitte l’ordinateur. Le texte et les pistes restent disponibles dans la bibliothèque locale. Le service peut refuser une demande. L’application signale alors l’échec sans changer la voix de son propre chef. Le déploiement commercial ne charge jamais cette dépendance et refuse les identifiants Edge, même avec la variable personnelle activée.
+
+En mode hors ligne, le serveur utilise les voix installées de macOS (`say`, Thomas et Samantha) ou `espeak-ng` ou `espeak` sous Linux. Il encode les chapitres en MP3 mono à 24 kHz et 64 kbit/s avec le binaire de `imageio-ffmpeg`. Les fichiers restent dans `DATA_DIR/objects`, par défaut `data/objects`. Ces voix servent aux essais techniques. Avant la diffusion commerciale, vérifiez les droits sur les voix et les obligations de redistribution des binaires.
 
 ## Comparer quatre voix à l’aveugle
 
