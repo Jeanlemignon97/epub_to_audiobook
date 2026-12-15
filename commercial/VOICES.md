@@ -11,13 +11,15 @@ En mode hors ligne, le serveur utilise les voix installées de macOS (`say`, Tho
 Le mode d’essai utilise le compte de démonstration et un projet Google Cloud explicite. Les paiements de la plateforme sont simulés. **Chaque synthèse, y compris un extrait, peut être facturée par Google.** Aucun abonnement Stripe, service Supabase ou compte Azure n’est nécessaire.
 
 1. Choisissez un [projet Google Cloud](https://console.cloud.google.com/projectcreate) dédié. Rattachez un compte de facturation et [activez Cloud Text-to-Speech](https://console.cloud.google.com/apis/library/texttospeech.googleapis.com) pour ce projet. Google [requiert la facturation](https://docs.cloud.google.com/text-to-speech/docs/before-you-begin) même pour le volume gratuit.
-2. Sur le Mac, ouvrez le Terminal à la racine du dépôt. Remplacez `ID_PROJET` par l’identifiant du projet. Si vous disposez déjà d’identifiants applicatifs compatibles, sautez la première commande. La [connexion Google](https://docs.cloud.google.com/sdk/gcloud/reference/auth/application-default/login) ouvre le navigateur et enregistre les identifiants applicatifs sur ce Mac. Gardez les jetons et fichiers d’accès sur votre machine.
+2. Sur le Mac, ouvrez le Terminal à la racine du dépôt. Remplacez `ID_PROJET` par l’identifiant du projet. Si vous disposez déjà d’identifiants applicatifs compatibles, sautez la première commande. La [connexion Google](https://docs.cloud.google.com/sdk/gcloud/reference/auth/login) ouvre le navigateur et enregistre les identifiants applicatifs sur ce Mac. Gardez les jetons et fichiers d’accès sur votre machine.
 
    ```sh
-   gcloud auth application-default login --disable-quota-project
+   CLOUDSDK_CONFIG="$HOME/.config/gcloud-liseo" gcloud auth login --update-adc
    ./commercial/dev --check-wavenet ID_PROJET
    ./commercial/dev --wavenet ID_PROJET
    ```
+
+   Le lanceur WaveNet reconnaît automatiquement la connexion dédiée dans `~/.config/gcloud-liseo`. Si vous définissez déjà `CLOUDSDK_CONFIG` ou `GOOGLE_APPLICATION_CREDENTIALS`, ces réglages ont priorité. Le compte actif de vos autres projets reste inchangé.
 
 3. La vérification demande uniquement la liste des voix au [service européen](https://docs.cloud.google.com/text-to-speech/docs/endpoints). Le serveur vérifie la présence de `fr-FR-Wavenet-G` et rattache chaque requête au projet indiqué, sans changer le projet actif de gcloud. En cas de refus, vérifiez l’API, la facturation et le droit `serviceusage.services.use` pour ce compte sur ce projet. La vérification ne garantit ni le quota restant ni le succès de la synthèse.
 4. Ouvrez [la bibliothèque d’essai](http://127.0.0.1:5174/), choisissez **Ajouter un EPUB**, sélectionnez un ouvrage sans DRM que vous êtes autorisé à traiter et confirmez vos droits. Cliquez sur **Préparer l’écoute**. Par défaut, un seul chapitre est sélectionné. Choisissez un passage narratif dans **Du chapitre**, vérifiez la fin de la sélection, puis cliquez sur **Écouter un extrait**. Seuls les 430 premiers caractères de cette section et le balisage vocal sont envoyés à Google pour cet extrait.

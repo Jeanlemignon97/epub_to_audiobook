@@ -11,6 +11,11 @@ if [ "$#" -ne 0 ]; then
     exit 2
   fi
   export LISEO_WAVENET_PROJECT="$2" PERSONAL_EDGE=0
+  # Prefer the dedicated local login without switching gcloud's global account.
+  if [ -z "${CLOUDSDK_CONFIG:-}" ] && [ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] &&
+     [ -f "$HOME/.config/gcloud-liseo/application_default_credentials.json" ]; then
+    export CLOUDSDK_CONFIG="$HOME/.config/gcloud-liseo"
+  fi
   api=8788
   web=5174
 fi
