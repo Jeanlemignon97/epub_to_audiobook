@@ -19,9 +19,11 @@ import imageio_ffmpeg
 from google.auth.transport.requests import Request
 
 from . import personal
+from .narration.domain import AZURE, AZURE_IDS, WAVENET
 from .epub_reader import parse_epub
 
 __all__ = ["parse_epub", "voices", "synthesize", "duration", "validate_config"]
+
 _MAC = sys.platform == "darwin"
 _GOOGLE = "https://eu-texttospeech.googleapis.com/v1/text:synthesize"
 _SYSTEM = {"local-fr": ("Thomas", "fr"), "local-en": ("Samantha", "en-us")}
@@ -33,10 +35,8 @@ def _credentials():
     return google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])[0]
 
 
-def validate_config(*, trial: bool = False):
+def validate_config():
     if os.getenv("MODE", "local") == "cloud":
-        if not trial and not os.getenv("AZURE_SPEECH_KEY", "").strip():
-            raise RuntimeError("AZURE_SPEECH_KEY est nécessaire pour les voix incluses dans Essentiel.")
         if os.getenv("AZURE_SPEECH_REGION", "francecentral") not in _REGIONS:
             raise RuntimeError("Région Speech européenne attendue.")
         _credentials()
@@ -54,19 +54,13 @@ def voices(*, trial: bool = False) -> list[dict]:
                 for name, label in personal.VOICES.items()
             ] + rows
     else:
-        rows = []
-        if not trial or os.getenv("AZURE_SPEECH_KEY"):
-            rows.extend([("fr-FR-HenriNeural", "Azure Henri", "fr-FR"),
-                         ("fr-FR-DeniseNeural", "Azure Denise", "fr-FR"),
-                         ("en-US-GuyNeural", "Azure Guy", "en-US"),
-                         ("en-US-JennyNeural", "Azure Jenny", "en-US")])
-        rows.extend([("fr-FR-Wavenet-G", "Google WaveNet G", "fr-FR"),
-                     ("en-US-Wavenet-C", "Google WaveNet C", "en-US"),
-                     ("en-US-Wavenet-D", "Google WaveNet D", "en-US")])
+        rows = list(WAVENET)
+        if os.getenv("AZURE_SPEECH_KEY", "").strip() and (trial or os.getenv("STRIPE_PRICE_AZURE")):
+            rows.extend(AZURE)
         # Only the operator's short listening trial may use the premium voice.
         if trial:
             rows.append(("fr-FR-Chirp3-HD-Charon", "Google Chirp 3 HD · Charon", "fr-FR"))
-    return [dict(id=voice, label=label, lang=lang, requires_wave="-Wavenet-" in voice)
+    return [dict(id=voice, label=label, lang=lang, requires_azure=voice in AZURE_IDS)
             for voice, label, lang in rows]
 
 

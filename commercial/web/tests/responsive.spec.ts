@@ -29,11 +29,19 @@ const book = {
 const account = {
   email: "lecteur" + "gypj".repeat(16) + "@example.test",
   admin: true,
+  monthly_allowance: 400000,
+  monthly_price_cents: 1499,
+  topups: [
+    { product: "200", characters: 200000, cents: 499 },
+    { product: "400", characters: 400000, cents: 899 },
+    { product: "800", characters: 800000, cents: 1699 },
+  ],
   local: true,
   expires_at: 2000000000,
-  wave_expires_at: 0,
-  wave_price_cents: 299,
-  wave_days: 30,
+  azure_balance: 0,
+  azure_available: 0,
+  azure_price_cents: 799,
+  azure_pack: 200000,
   monthly: 200000,
   packs: 90000,
   available: 290000,
@@ -42,8 +50,8 @@ const account = {
 const report = {
   month: "2026-12",
   active: 22,
-  wave_sales: 5,
-  wave_eur: 14.95,
+  azure_sales: 5,
+  azure_eur: 14.95,
   alert: true,
   users: [
     {
@@ -86,21 +94,21 @@ async function mock(page: Page, profile = account) {
                 id: "edge-fr-FR-HenriNeural",
                 label: "Henri · Microsoft Edge",
                 lang: "fr-FR",
-                requires_wave: false,
+                requires_azure: false,
               },
             ]
           : [
               {
-                id: "fr-FR-HenriNeural",
-                label: "Azure Henri",
-                lang: "fr-FR",
-                requires_wave: false,
-              },
-              {
                 id: "fr-FR-Wavenet-G",
                 label: "Google WaveNet G",
                 lang: "fr-FR",
-                requires_wave: true,
+                requires_azure: false,
+              },
+              {
+                id: "fr-FR-HenriNeural",
+                label: "Azure Henri",
+                lang: "fr-FR",
+                requires_azure: true,
               },
             ];
         break;
@@ -231,7 +239,7 @@ for (const scale of [1, 1.3])
     }
   });
 for (const scale of [1, 1.3])
-  test("Essentiel, option WaveNet et expiration " + scale, async ({ page }) => {
+  test("Essentiel, pack Azure et expiration " + scale, async ({ page }) => {
     test.setTimeout(120000);
     const profile = { ...account, local: false };
     const populate = await mock(page, profile);
@@ -239,7 +247,7 @@ for (const scale of [1, 1.3])
     const purchases: string[] = [];
     await page.route("**/api/v1/checkout", async (r) => {
       purchases.push(r.request().postDataJSON().product);
-      profile.wave_expires_at = profile.expires_at;
+      profile.azure_balance = profile.azure_available = 200000;
       await r.fulfill({ json: { url: "" } });
     });
     const verify = async () => {
@@ -249,40 +257,41 @@ for (const scale of [1, 1.3])
     const select = page.getByRole("combobox", { name: "Voix" });
     const preview = page.getByRole("button", { name: /Écouter un extrait/ });
     const launch = page.getByRole("button", { name: "Lancer la conversion" });
-    await expect(select).toHaveValue("fr-FR-HenriNeural");
+    await expect(select).toHaveValue("fr-FR-Wavenet-G");
     await expect(page.getByText(/Incluse dans Essentiel/)).toBeVisible();
     await expect(launch).toBeEnabled();
-    await select.selectOption("fr-FR-Wavenet-G");
+    await select.selectOption("fr-FR-HenriNeural");
     await expect(preview).toBeDisabled();
     await expect(launch).toHaveCount(0);
-    await expect(page.getByText(/Option à 2,99.*30 jours/)).toBeVisible();
+    await expect(page.getByText(/Pack Azure.*7,99/)).toBeVisible();
     await verify();
-    await page.getByRole("button", { name: "Voir l’option WaveNet" }).click();
+    await page.getByRole("button", { name: "Voir le pack Azure" }).click();
     const buy = page.getByRole("button", {
-      name: /Activer WaveNet.*2,99.*30 jours/,
+      name: /Ajouter le pack.*7,99/,
     });
     await expect(buy).toBeEnabled();
     expect(purchases).toEqual([]);
     await verify();
     await buy.click();
-    await expect(page.getByText(/Option active jusqu’au/)).toBeVisible();
-    await expect(buy).toHaveCount(0);
-    expect(purchases).toEqual(["wave"]);
+    await expect(page.getByText(/caractères Azure disponibles/)).toBeVisible();
+    await expect(buy).toBeEnabled();
+    expect(purchases).toEqual(["azure"]);
     await verify();
     await page.goto("/#edit/a");
-    await select.selectOption("fr-FR-Wavenet-G");
+    await select.selectOption("fr-FR-HenriNeural");
     await expect(preview).toBeEnabled();
     await expect(launch).toBeEnabled();
-    profile.wave_expires_at = 0;
+    await expect(page.getByText(/Solde Azure.*200.*000/)).toBeVisible();
+    profile.azure_available = profile.azure_balance = 0;
     await page.reload();
-    await select.selectOption("fr-FR-Wavenet-G");
-    await expect(preview).toBeDisabled();
     await select.selectOption("fr-FR-HenriNeural");
+    await expect(preview).toBeDisabled();
+    await select.selectOption("fr-FR-Wavenet-G");
     await expect(launch).toBeEnabled();
     profile.expires_at = 0;
     await page.goto("/?expired#account");
     await expect(buy).toBeDisabled();
-    expect(purchases).toEqual(["wave"]);
+    expect(purchases).toEqual(["azure"]);
   });
 test("chargement et erreurs", async ({ page }) => {
   let resume!: () => void;
@@ -303,4 +312,37 @@ test("chargement et erreurs", async ({ page }) => {
   resume();
   await expect(page.getByRole("alert")).toBeVisible();
   for (const [w, h] of sizes) await check(page, w, h, 1.3);
+});
+
+test("Une réponse perdue conserve la clé après rechargement", async ({
+  page,
+}) => {
+  const profile = { ...account, local: false, azure_price_cents: 0 };
+  const populate = await mock(page, profile);
+  populate();
+  const keys: string[] = [];
+  await page.route("**/api/v1/books/a/preview", async (r) => {
+    keys.push(r.request().headers()["idempotency-key"]);
+    if (keys.length === 1) return r.abort();
+    await r.fulfill({
+      status: 503,
+      headers: { "Idempotency-Status": "failed" },
+      json: { detail: "Erreur de test" },
+    });
+  });
+  await page.goto("/#edit/a");
+  const button = page.getByRole("button", { name: /Écouter un extrait/ });
+  await button.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.reload();
+  await button.click();
+  await expect(page.getByText("Erreur de test")).toBeVisible();
+  await button.click();
+  await expect.poll(() => keys.length).toBe(3);
+  expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/);
+  expect(keys[0]).toEqual(keys[1]);
+  expect(keys[2]).not.toEqual(keys[0]);
+  await page.goto("/#account");
+  await expect(page.getByText("Recharges facultatives")).toBeVisible();
+  await expect(page.getByText("Pack Azure")).toHaveCount(0);
 });

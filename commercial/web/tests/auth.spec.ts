@@ -50,6 +50,9 @@ test("La déconnexion locale survit à la panne et le cookie est supprimé au re
         : {
             email: "reader@example.test",
             local: false,
+            monthly_allowance: 400000,
+            monthly_price_cents: 1499,
+            topups: [],
             expires_at: 0,
             available: 0,
             prefs: { theme: "dark" },

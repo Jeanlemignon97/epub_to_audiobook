@@ -43,3 +43,20 @@ test("no R2 hit without a fresh permission check", async (t) => {
   assert.equal(response.headers.get("Content-Range"), "bytes 0-1/50");
   assert.match(response.headers.get("Cache-Control"), /no-store/);
 });
+
+test("forward command keys without forwarding arbitrary headers", async (t) => {
+  const key = "18d589c0-ec04-4033-b844-dc8cd99f6782";
+  t.mock.method(globalThis, "fetch", async (_, { headers }) => {
+    assert.equal(headers.get("Idempotency-Key"), key);
+    assert.equal(headers.get("X-Worker-Key"), null);
+    return Response.json({ ok: true });
+  });
+  const result = await worker.fetch(
+    new Request("https://reader.test/api/v1/books", {
+      method: "POST",
+      headers: { "Idempotency-Key": key, "X-Worker-Key": "ignored" },
+    }),
+    { API_ORIGIN: "https://example.test" },
+  );
+  assert.equal(result.status, 200);
+});

@@ -67,7 +67,9 @@ test("EPUB réel, voix système, écoute, reprise et forfait local", async ({
     .toBeGreaterThan(0);
   await second.close();
   await button("Compte").click();
-  await page.getByRole("button", { name: /200.*caractères/ }).click();
+  await page
+    .getByRole("button", { name: /WaveNet.*200.*caractères.*4,99/ })
+    .click();
   await expect(page.getByText(/Simulation enregistrée/)).toBeVisible();
   await button("Résilier en fin de période").click();
   await button("Annuler la résiliation").click();

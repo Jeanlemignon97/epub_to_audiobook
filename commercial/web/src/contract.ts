@@ -391,6 +391,11 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** PortalAction */
+        PortalAction: {
+            /** Cancel Pending */
+            cancel_pending: boolean;
+        };
         /** Preferences */
         Preferences: {
             /** Font */
@@ -416,7 +421,7 @@ export interface components {
              * Product
              * @enum {string}
              */
-            product: "essential" | "wave" | "200" | "400" | "800";
+            product: "essential" | "azure" | "200" | "400" | "800";
             /**
              * Request Id
              * Format: uuid
@@ -456,6 +461,10 @@ export interface components {
             active: number;
             /** Alert */
             alert: boolean;
+            /** Azure Eur */
+            azure_eur: number;
+            /** Azure Sales */
+            azure_sales: number;
             /** Budget Eur */
             budget_eur: number;
             /** Bytes */
@@ -494,10 +503,6 @@ export interface components {
             users: components["schemas"]["ReaderUsage"][];
             /** Voice Eur */
             voice_eur: number;
-            /** Wave Eur */
-            wave_eur: number;
-            /** Wave Sales */
-            wave_sales: number;
         };
         /** State */
         State: {
@@ -516,6 +521,14 @@ export interface components {
             admin: boolean;
             /** Available */
             available: number;
+            /** Azure Available */
+            azure_available: number;
+            /** Azure Balance */
+            azure_balance: number;
+            /** Azure Pack */
+            azure_pack: number;
+            /** Azure Price Cents */
+            azure_price_cents: number;
             /** Cancel Pending */
             cancel_pending: boolean;
             /** Email */
@@ -526,23 +539,32 @@ export interface components {
             local: boolean;
             /** Monthly */
             monthly: number;
+            /** Monthly Allowance */
+            monthly_allowance: number;
+            /** Monthly Price Cents */
+            monthly_price_cents: number;
             /** Packs */
             packs: number;
             /** Prefs */
             prefs: {
                 [key: string]: unknown;
             };
-            /** Wave Days */
-            wave_days: number;
-            /** Wave Expires At */
-            wave_expires_at: number;
-            /** Wave Price Cents */
-            wave_price_cents: number;
+            /** Topups */
+            topups: components["schemas"]["TopUp"][];
         };
         /** Text */
         Text: {
             /** Text */
             text: string;
+        };
+        /** TopUp */
+        TopUp: {
+            /** Cents */
+            cents: number;
+            /** Characters */
+            characters: number;
+            /** Product */
+            product: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -565,8 +587,8 @@ export interface components {
             label: string;
             /** Lang */
             lang: string;
-            /** Requires Wave */
-            requires_wave: boolean;
+            /** Requires Azure */
+            requires_azure: boolean;
         };
     };
     responses: never;
@@ -640,7 +662,10 @@ export interface operations {
     upload_api_v1_books_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409. */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -815,7 +840,10 @@ export interface operations {
     convert_api_v1_books__id__convert_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -916,7 +944,10 @@ export interface operations {
     preview_api_v1_books__id__preview_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409. */
+                "Idempotency-Key": string;
+            };
             path: {
                 id: string;
             };
@@ -1054,11 +1085,18 @@ export interface operations {
     portal_api_v1_portal_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409. */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortalAction"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -1067,6 +1105,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Redirect"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

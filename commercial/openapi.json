@@ -219,6 +219,19 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "PortalAction": {
+        "properties": {
+          "cancel_pending": {
+            "title": "Cancel Pending",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancel_pending"
+        ],
+        "title": "PortalAction",
+        "type": "object"
+      },
       "Preferences": {
         "properties": {
           "font": {
@@ -274,7 +287,7 @@
           "product": {
             "enum": [
               "essential",
-              "wave",
+              "azure",
               "200",
               "400",
               "800"
@@ -380,6 +393,14 @@
             "title": "Alert",
             "type": "boolean"
           },
+          "azure_eur": {
+            "title": "Azure Eur",
+            "type": "number"
+          },
+          "azure_sales": {
+            "title": "Azure Sales",
+            "type": "integer"
+          },
           "budget_eur": {
             "title": "Budget Eur",
             "type": "number"
@@ -458,14 +479,6 @@
           "voice_eur": {
             "title": "Voice Eur",
             "type": "number"
-          },
-          "wave_eur": {
-            "title": "Wave Eur",
-            "type": "number"
-          },
-          "wave_sales": {
-            "title": "Wave Sales",
-            "type": "integer"
           }
         },
         "required": [
@@ -476,8 +489,8 @@
           "churn_rate",
           "recharges",
           "recharges_eur",
-          "wave_sales",
-          "wave_eur",
+          "azure_sales",
+          "azure_eur",
           "characters",
           "bytes",
           "voice_eur",
@@ -540,6 +553,22 @@
             "title": "Available",
             "type": "integer"
           },
+          "azure_available": {
+            "title": "Azure Available",
+            "type": "integer"
+          },
+          "azure_balance": {
+            "title": "Azure Balance",
+            "type": "integer"
+          },
+          "azure_pack": {
+            "title": "Azure Pack",
+            "type": "integer"
+          },
+          "azure_price_cents": {
+            "title": "Azure Price Cents",
+            "type": "integer"
+          },
           "cancel_pending": {
             "title": "Cancel Pending",
             "type": "boolean"
@@ -560,6 +589,14 @@
             "title": "Monthly",
             "type": "integer"
           },
+          "monthly_allowance": {
+            "title": "Monthly Allowance",
+            "type": "integer"
+          },
+          "monthly_price_cents": {
+            "title": "Monthly Price Cents",
+            "type": "integer"
+          },
           "packs": {
             "title": "Packs",
             "type": "integer"
@@ -569,26 +606,25 @@
             "title": "Prefs",
             "type": "object"
           },
-          "wave_days": {
-            "title": "Wave Days",
-            "type": "integer"
-          },
-          "wave_expires_at": {
-            "title": "Wave Expires At",
-            "type": "integer"
-          },
-          "wave_price_cents": {
-            "title": "Wave Price Cents",
-            "type": "integer"
+          "topups": {
+            "items": {
+              "$ref": "#/components/schemas/TopUp"
+            },
+            "title": "Topups",
+            "type": "array"
           }
         },
         "required": [
+          "monthly_allowance",
+          "monthly_price_cents",
+          "topups",
           "email",
           "admin",
           "expires_at",
-          "wave_expires_at",
-          "wave_price_cents",
-          "wave_days",
+          "azure_available",
+          "azure_price_cents",
+          "azure_pack",
+          "azure_balance",
           "cancel_pending",
           "monthly",
           "packs",
@@ -610,6 +646,29 @@
           "text"
         ],
         "title": "Text",
+        "type": "object"
+      },
+      "TopUp": {
+        "properties": {
+          "cents": {
+            "title": "Cents",
+            "type": "integer"
+          },
+          "characters": {
+            "title": "Characters",
+            "type": "integer"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product",
+          "characters",
+          "cents"
+        ],
+        "title": "TopUp",
         "type": "object"
       },
       "ValidationError": {
@@ -666,8 +725,8 @@
             "title": "Lang",
             "type": "string"
           },
-          "requires_wave": {
-            "title": "Requires Wave",
+          "requires_azure": {
+            "title": "Requires Azure",
             "type": "boolean"
           }
         },
@@ -675,7 +734,7 @@
           "id",
           "label",
           "lang",
-          "requires_wave"
+          "requires_azure"
         ],
         "title": "Voice",
         "type": "object"
@@ -768,6 +827,20 @@
       },
       "post": {
         "operationId": "upload_api_v1_books_post",
+        "parameters": [
+          {
+            "description": "UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409.",
+              "format": "uuid",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -1036,6 +1109,18 @@
               "title": "Id",
               "type": "string"
             }
+          },
+          {
+            "description": "UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409.",
+              "format": "uuid",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -1187,6 +1272,18 @@
             "required": true,
             "schema": {
               "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409.",
+              "format": "uuid",
+              "title": "Idempotency-Key",
               "type": "string"
             }
           }
@@ -1386,6 +1483,30 @@
     "/api/v1/portal": {
       "post": {
         "operationId": "portal_api_v1_portal_post",
+        "parameters": [
+          {
+            "description": "UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409.",
+              "format": "uuid",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortalAction"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -1396,6 +1517,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [

@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import JSON, BigInteger, ForeignKey, String, create_engine, event, select, text, update
+from sqlalchemy import JSON, BigInteger, ForeignKey, String, create_engine, event, inspect, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -125,6 +125,16 @@ class Generation(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
     created: Mapped[int] = mapped_column(BigInteger, index=True, default=now)
     characters: Mapped[int]
+    azure: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+
+
+class Receipt(Base):
+    __tablename__ = "request_receipts"
+    user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    result: Mapped[str | None]
+    expires: Mapped[int] = mapped_column(BigInteger, index=True)
 
 
 def lock_account(db: Session, uid: str) -> Account:
@@ -144,6 +154,10 @@ def init_db():
     from . import billing  # noqa: F401 — register ledger tables
     if MODE == "local":
         Base.metadata.create_all(engine)
+        # Existing personal libraries predate the optional Azure balance.
+        with engine.begin() as conn:
+            if "azure" not in {c["name"] for c in inspect(conn).get_columns("generations")}:
+                conn.execute(text("ALTER TABLE generations ADD COLUMN azure BOOLEAN NOT NULL DEFAULT false"))
     else:
         # Migrations, including RLS and revokes, must be applied before startup.
         with engine.connect() as conn:

@@ -7,6 +7,7 @@ import 'package:reader_api/reader.dart';
 import 'package:test/test.dart';
 
 void main() {
+  const key = 'defb6ddb-c7cc-4296-a42f-8ae6f76a90b9';
   final origin = Uri.parse('https://reader.invalid/');
   final book = {
     'id': 'b',
@@ -31,11 +32,68 @@ void main() {
     },
   };
 
+  test('A conversion retry sends the same authenticated command', () async {
+    var count = 0;
+    final client = MockClient((req) async {
+      expect(req.headers['Idempotency-Key'], key);
+      expect(req.headers['Authorization'], 'Bearer token');
+      expect(req.url.path, '/api/v1/books/b/convert');
+      expect(jsonDecode(req.body)['voice'], 'fr-FR-Wavenet-G');
+      if (++count == 1) throw http.ClientException('Interrupted');
+      return http.Response.bytes(utf8.encode(jsonEncode(book)), 200);
+    });
+    final api = ReaderApi(origin, client, accessToken: () async => 'token');
+    Future<Book> send() => api.convert(
+      id: 'b',
+      idempotencyKey: key,
+      body: Convert(voice: 'fr-FR-Wavenet-G', start: 0, end: 0),
+    );
+    await expectLater(send(), throwsA(isA<http.ClientException>()));
+    expect((await send()).id, 'b');
+    expect(count, 2);
+    client.close();
+  });
+
+  test('Retry guidance distinguishes in-flight and failed previews', () async {
+    var count = 0;
+    final api = ReaderApi(
+      origin,
+      MockClient((req) async {
+        expect(req.headers['Idempotency-Key'], key);
+        if (++count == 1)
+          return http.Response('', 409, headers: {'retry-after': '2'});
+        return http.Response(
+          '',
+          503,
+          headers: {'idempotency-status': 'failed'},
+        );
+      }),
+    );
+    Future<Uint8List> send() => api.preview(
+      id: 'b',
+      idempotencyKey: key,
+      body: Preview(voice: 'fr-FR-Wavenet-G', chapter: 0),
+    );
+    await expectLater(
+      send(),
+      throwsA(
+        isA<ApiException>().having((e) => e.retryAfterSeconds, 'delay', 2),
+      ),
+    );
+    await expectLater(
+      send(),
+      throwsA(
+        isA<ApiException>().having((e) => e.commandFailed, 'finished', true),
+      ),
+    );
+  });
+
   test('Multipart file, typed library, playback state and logout', () async {
     final client = MockClient((req) async {
       final result = utf8.encode(jsonEncode(book));
       switch ('${req.method} ${req.url.path}') {
         case 'POST /api/v1/books':
+          expect(req.headers['Idempotency-Key'], key);
           expect(
             req.headers['content-type'],
             startsWith('multipart/form-data;'),
@@ -58,7 +116,10 @@ void main() {
       }
     });
     final api = ReaderApi(origin, client);
-    final uploaded = await api.upload(file: Uint8List.fromList([80, 75, 255]));
+    final uploaded = await api.upload(
+      idempotencyKey: key,
+      file: Uint8List.fromList([80, 75, 255]),
+    );
     expect(uploaded.title, 'L’été');
     final record = (await api.library()).single;
     expect(record.chapters.single.voice, isNull);

@@ -10,7 +10,15 @@ final class ApiException implements Exception {
   final int statusCode;
   final String body;
 
-  const ApiException(this.statusCode, this.body);
+  final int? retryAfterSeconds;
+  final bool commandFailed;
+
+  const ApiException(
+    this.statusCode,
+    this.body, {
+    this.retryAfterSeconds,
+    this.commandFailed = false,
+  });
 
   @override
   String toString() => 'API HTTP $statusCode';
@@ -30,6 +38,7 @@ final class ReaderApi {
     Object? body,
     Uint8List? file,
     String? range,
+    String? idempotencyKey,
   }) async {
     final url = origin.resolve(path);
     final http.BaseRequest request;
@@ -51,6 +60,9 @@ final class ReaderApi {
     if (token != null) {
       request.headers['Authorization'] = 'Bearer $token';
     }
+    if (idempotencyKey != null) {
+      request.headers['Idempotency-Key'] = idempotencyKey;
+    }
     if (range != null) {
       request.headers['Range'] = range;
     }
@@ -59,6 +71,8 @@ final class ReaderApi {
       throw ApiException(
         response.statusCode,
         utf8.decode(response.bodyBytes, allowMalformed: true),
+        retryAfterSeconds: int.tryParse(response.headers['retry-after'] ?? ''),
+        commandFailed: response.headers['idempotency-status'] == 'failed',
       );
     }
     return response.bodyBytes;

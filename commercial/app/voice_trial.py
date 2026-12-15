@@ -29,7 +29,7 @@ def main():
         return
     if os.getenv("MODE") != "cloud":
         parser.error("MODE=cloud et les identifiants Google sont requis.")
-    media.validate_config(trial=True)
+    media.validate_config()
     voices = [v["id"] for v in media.voices(trial=True) if v["lang"] == "fr-FR"]
     secrets.SystemRandom().shuffle(voices)
     args.folder.mkdir(mode=0o700)

@@ -18,7 +18,8 @@ import {
   clock,
   number,
   message,
-  waveOffer,
+  azureOffer,
+  command,
   type Book,
   type Account,
   type Voice,
@@ -109,7 +110,9 @@ export function Library({ books, account, go, refresh }: ShelfProps) {
           <p>
             {account.expires_at
               ? "Vos livres sont conservés pendant 120 jours après la fin de votre abonnement."
-              : "Avec Essentiel, convertissez 400 000 caractères par mois et réécoutez vos livres à volonté."}
+              : "Avec Essentiel, convertissez " +
+                number(account.monthly_allowance) +
+                " caractères par mois et réécoutez vos livres à volonté."}
           </p>
           <Button onClick={() => go("account")}>Voir mon abonnement</Button>
         </div>
@@ -275,7 +278,7 @@ export function Import({
         data.append("file", await res.blob(), "traversee.epub");
       } else if (file) data.append("file", file);
       else return;
-      const book = await request<Book>("/books", "POST", data);
+      const book = await command<Book>("/books", data);
       await refresh();
       go("edit", book.id);
     } catch (e) {
@@ -361,15 +364,16 @@ export function Prepare({
   );
   const selected = book.chapters.slice(start, end + 1);
   const selectedVoice = voices.find((v) => v.id === voice);
-  const waveLocked =
-    selectedVoice?.requires_wave && !active(account.wave_expires_at);
+  const azure = selectedVoice?.requires_azure;
+  const balance = azure ? account.azure_available : account.available;
+  const azureLocked = azure && !balance;
   const count = selected.reduce(
     (sum, c) => sum + (c.voice === voice ? 0 : c.characters),
     0,
   );
-  const left = account.available - count;
+  const left = balance - count;
   async function send(preview: boolean) {
-    if (busy || !selectedVoice || waveLocked) return;
+    if (busy || !selectedVoice || azureLocked) return;
     audio.current?.pause();
     set(preview ? "preview" : "convert");
     fail("");
@@ -378,14 +382,14 @@ export function Prepare({
       if (preview)
         source(
           URL.createObjectURL(
-            await request<Blob>(path + "/preview", "POST", {
+            await command<Blob>(path + "/preview", {
               voice,
               chapter: start,
             }),
           ),
         );
       else {
-        await request(path + "/convert", "POST", { voice, start, end });
+        await command(path + "/convert", { voice, start, end });
         await refresh();
         go("home");
       }
@@ -442,13 +446,11 @@ export function Prepare({
             <p>
               <strong>{selectedVoice.label}</strong>
               {" · "}
-              {waveLocked
-                ? "Option à " +
-                  waveOffer(account) +
-                  ", sans renouvellement automatique."
-                : selectedVoice.requires_wave
-                  ? "Option active"
-                  : "Incluse dans Essentiel"}
+              {azure
+                ? azureLocked
+                  ? "Pack Azure · " + azureOffer(account)
+                  : "Pack Azure"
+                : "Incluse dans Essentiel"}
             </p>
           )}
           {voice.startsWith("edge-") && (
@@ -488,13 +490,17 @@ export function Prepare({
           <Button
             variant="quiet"
             onClick={() => send(true)}
-            disabled={!selectedVoice || !!busy || waveLocked}
+            disabled={!selectedVoice || !!busy || azureLocked}
           >
             <Volume2 />
             {busy === "preview"
               ? "Préparation…"
               : "Écouter un extrait du premier chapitre choisi"}
           </Button>
+          <p>
+            Jusqu’à 10 nouveaux extraits par heure et 30 sur 30 jours, sans
+            déduction de caractères.
+          </p>
           {url && (
             <audio
               ref={audio}
@@ -512,7 +518,9 @@ export function Prepare({
           </p>
           <strong>{number(count)} caractères à convertir</strong>
           <p>Durée audio estimée · {clock(Math.round(count / 15))}</p>
-          <p>Solde actuel · {number(account.available)}</p>
+          <p>
+            Solde {azure ? "Azure" : "actuel"} · {number(balance)}
+          </p>
           {selected.some((c) => c.ready && c.voice !== voice) && (
             <p>
               La nouvelle voix remplacera les pistes sélectionnées et utilisera
@@ -520,16 +528,18 @@ export function Prepare({
             </p>
           )}
           <Notice error={error} />
-          {waveLocked ? (
+          {azure && (azureLocked || left < 0) ? (
             <>
               <p>
-                Pour un nouvel extrait ou une conversion, choisissez une voix
-                Azure incluse ou activez l’option dans votre compte. Vos pistes
-                existantes restent disponibles.
+                {left < 0
+                  ? "Il manque " +
+                    number(-left) +
+                    " caractères Azure pour cette sélection."
+                  : "Vous avez épuisé vos caractères Azure."}
+                Choisissez une voix WaveNet incluse ou ajoutez un pack Azure.
+                Vos pistes existantes restent disponibles.
               </p>
-              <Button onClick={() => go("account")}>
-                Voir l’option WaveNet
-              </Button>
+              <Button onClick={() => go("account")}>Voir le pack Azure</Button>
             </>
           ) : left < 0 ? (
             <>

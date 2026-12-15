@@ -5,17 +5,13 @@ import {
   message,
   number,
   request,
-  waveOffer,
+  azureOffer,
+  command,
   type Account,
   type Report,
 } from "./api";
 import { Button } from "./ui/button";
 import { Notice } from "./ui/parts";
-const packs = [
-  ["200", 4.99],
-  ["400", 8.99],
-  ["800", 16.99],
-] as const;
 const date = (t: number) =>
   new Date(t * 1000).toLocaleDateString("fr-FR", { dateStyle: "long" });
 export function Plan({
@@ -31,22 +27,19 @@ export function Plan({
     [error, fail] = useState(""),
     [note, show] = useState("");
   const ok = active(a.expires_at);
-  const wave = active(a.wave_expires_at);
+  const minutes = Math.round(a.monthly_allowance / 900);
   async function pay(product: string) {
     if (busy) return;
-    const key = "checkout-" + product;
     set(true);
     fail("");
     show("");
     try {
-      const id = sessionStorage.getItem(key) || crypto.randomUUID();
-      sessionStorage.setItem(key, id);
-      const result = await request<{ url: string }>(
-        product === "portal" ? "/portal" : "/checkout",
-        "POST",
-        product === "portal" ? undefined : { product, request_id: id },
-      );
-      sessionStorage.removeItem(key);
+      const result =
+        product === "portal"
+          ? await command<{ url: string }>("/portal", {
+              cancel_pending: !a.cancel_pending,
+            })
+          : await command<{ url: string }>("/checkout", { product });
       if (result.url) {
         location.assign(result.url);
         return;
@@ -66,15 +59,16 @@ export function Plan({
         <div className="flow">
           <section className="panel flow">
             <h2>Essentiel</h2>
-            <strong>14,99 € par mois</strong>
+            <strong>{euros(a.monthly_price_cents / 100)} par mois</strong>
             <p>
-              400 000 caractères par mois, soit environ 7 h 24 d’audio. Le solde
-              mensuel ne se reporte pas.
+              {number(a.monthly_allowance)} caractères par mois, soit environ{" "}
+              {Math.floor(minutes / 60)} h{" "}
+              {String(minutes % 60).padStart(2, "0")} d’audio. Le solde mensuel
+              ne se reporte pas.
             </p>
             <p>
               {a.local ? "Dans la version hébergée, " : ""}
-              Azure Henri et Denise sont inclus en français, Guy et Jenny en
-              anglais.
+              Google WaveNet G est incluse en français, C et D en anglais.
             </p>
             {ok ? (
               <>
@@ -123,40 +117,35 @@ export function Plan({
             {note && <p role="status">{note}</p>}
             <Notice error={error} />
           </section>
-          <section className="flow">
-            <h2>Option Google WaveNet</h2>
-            <p>
-              {a.local &&
-                "Simulation uniquement. Les voix Google sont disponibles dans la version hébergée. "}
-              Choisissez WaveNet G en français ou C et D en anglais. L’option
-              utilise votre solde de caractères.
-            </p>
-            {wave ? (
-              <strong className="accent">
-                {ok
-                  ? "Option active jusqu’au "
-                  : "Option suspendue, valable jusqu’au "}
-                {new Date(a.wave_expires_at * 1000).toLocaleString("fr-FR", {
-                  dateStyle: "long",
-                  timeStyle: "short",
-                })}
-              </strong>
-            ) : (
+          {a.azure_price_cents > 0 && (
+            <section className="flow">
+              <h2>Pack Azure</h2>
+              <p>
+                {a.local && "Simulation uniquement. "}
+                Henri et Denise en français, Guy et Jenny en anglais. Le pack
+                ajoute des caractères réservés à ces voix. Votre solde Essentiel
+                reste intact.
+              </p>
+              {a.azure_balance > 0 && (
+                <strong className="accent">
+                  {number(a.azure_balance)} caractères Azure{" "}
+                  {ok ? "disponibles" : "conservés"}
+                </strong>
+              )}
               <Button
                 variant="quiet"
                 disabled={!ok || busy}
-                onClick={() => pay("wave")}
+                onClick={() => pay("azure")}
               >
-                {a.local ? "Simuler l’option" : "Activer WaveNet"} ·{" "}
-                {waveOffer(a)}
+                {a.local ? "Simuler le pack Azure" : "Ajouter le pack Azure"} ·{" "}
+                {azureOffer(a)}
               </Button>
-            )}
-            <p>
-              Paiement unique, sans renouvellement automatique. Abonnement actif
-              requis. Après la fin de l’option, vos audios restent disponibles
-              avec Essentiel.
-            </p>
-          </section>
+              <p>
+                Achat unique, valable douze mois avec un abonnement actif. La
+                réécoute de vos pistes reste incluse dans Essentiel.
+              </p>
+            </section>
+          )}
           <p>{a.email}</p>
           {!a.local && (
             <Button variant="quiet" onClick={logout}>
@@ -171,14 +160,14 @@ export function Plan({
             la plus récente. Elles restent valables douze mois, même si vous
             interrompez votre abonnement.
           </p>
-          {packs.map(([id, price]) => (
+          {a.topups.map(({ product: id, characters, cents }) => (
             <Button
               variant="quiet"
               disabled={!ok || busy}
               key={id}
               onClick={() => pay(id)}
             >
-              {number(Number(id) * 1000)} caractères · {euros(price)}
+              WaveNet · {number(characters)} caractères · {euros(cents / 100)}
             </Button>
           ))}
           <p>
@@ -224,7 +213,7 @@ export function Admin() {
       number(r.churn) + " (" + number(r.churn_rate * 100) + " %)",
     ],
     ["Recharges (" + r.recharges + ")", euros(r.recharges_eur)],
-    ["Options WaveNet (" + r.wave_sales + ")", euros(r.wave_eur)],
+    ["Packs Azure (" + r.azure_sales + ")", euros(r.azure_eur)],
     ["Caractères générés", number(r.characters)],
     ["Stockage", number(r.bytes / 1e6) + " Mo"],
     ["Voix", euros(r.voice_eur)],

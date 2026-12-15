@@ -193,20 +193,22 @@ def test_commercial_french_preferences(monkeypatch):
     monkeypatch.setenv("MODE", "cloud")
     monkeypatch.delenv("AZURE_SPEECH_KEY", raising=False)
     monkeypatch.setenv("PERSONAL_EDGE", "1")
-    with pytest.raises(RuntimeError, match="AZURE_SPEECH_KEY"):
-        media.validate_config()
+    monkeypatch.delenv("STRIPE_PRICE_AZURE", raising=False)
+    monkeypatch.setattr(media, "_credentials", Mock())
+    media.validate_config()
+    assert not any(v["requires_azure"] for v in media.voices())
     assert [v["id"] for v in media.voices(trial=True) if v["lang"] == "fr-FR"] == [
         "fr-FR-Wavenet-G", "fr-FR-Chirp3-HD-Charon"
     ]
     monkeypatch.setenv("AZURE_SPEECH_KEY", "example")
-    monkeypatch.setattr(media, "_credentials", Mock())
+    monkeypatch.setenv("STRIPE_PRICE_AZURE", "price_azure")
     media.validate_config()
     regular = [v["id"] for v in media.voices()]
-    assert regular[0] == "fr-FR-HenriNeural"
-    assert {v["id"] for v in media.voices() if v["requires_wave"]} == {
+    assert regular[0] == "fr-FR-Wavenet-G"
+    assert {v["id"] for v in media.voices() if not v["requires_azure"]} == {
         "fr-FR-Wavenet-G", "en-US-Wavenet-C", "en-US-Wavenet-D"
     }
-    assert {v["id"] for v in media.voices() if not v["requires_wave"]} == {
+    assert {v["id"] for v in media.voices() if v["requires_azure"]} == {
         "fr-FR-HenriNeural", "fr-FR-DeniseNeural", "en-US-GuyNeural", "en-US-JennyNeural"
     }
     assert "fr-FR-Wavenet-F" not in regular

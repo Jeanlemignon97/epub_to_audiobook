@@ -33,3 +33,9 @@ Future<List<reader.Book>> books(Uri origin, Future<String?> Function() token) as
 ```
 
 Le rappel fournit le jeton Supabase courant sans préfixe à chaque requête. La lecture native utilise directement ce jeton. `api.audio(id: id, index: 0, range: 'bytes=0-4095')` renvoie les octets demandés en mémoire. Le corps d’une erreur `ApiException` peut contenir des données privées.
+
+## Reprise dans une future application Flutter
+
+La couche de données conserve un UUID par action en attente avec l’identifiant du compte et les paramètres. Elle injecte `ReaderApi` et transmet cet UUID dans `idempotencyKey` pour `upload`, `preview`, `convert` et `portal`. Pour `checkout`, le champ est `Purchase.requestId`. Après une interruption, réutiliser la clé et les données de l’action initiale. Un nouvel achat explicite nécessite une nouvelle clé. Voir les [durées et règles de reprise](../PLAN.md#reprise-après-une-réponse-perdue).
+
+Le test `test/service_test.dart` démarre une API FastAPI locale isolée avec un dossier temporaire si l’environnement Python existe. Il envoie en double un EPUB, une commande simulée et une conversion, puis vérifie la bibliothèque et les deux soldes. Il ne contacte aucun service vocal distant.

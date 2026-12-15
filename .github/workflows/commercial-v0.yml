@@ -77,6 +77,7 @@ jobs:
         env:
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
           GCP_RUNTIME_ACCOUNT: ${{ vars.GCP_RUNTIME_ACCOUNT }}
+          AZURE_PACK_ENABLED: ${{ vars.AZURE_PACK_ENABLED }}
           WEB_DOMAIN: ${{ vars.WEB_DOMAIN }}
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}

@@ -66,6 +66,9 @@ def operation(path, method, op):
             kind, _ = codec(param["schema"], key)
             params.append(f"required {kind} {key}")
             path = path.replace("{" + key + "}", "${Uri.encodeComponent(" + key + ".toString())}")
+        elif param["in"] == "header" and key == "Idempotency-Key":
+            params.append("required String idempotencyKey")
+            args.append("idempotencyKey: idempotencyKey")
         elif param["in"] == "header" and key == "Range":
             params.append("String? range")
             args.append("range: range")

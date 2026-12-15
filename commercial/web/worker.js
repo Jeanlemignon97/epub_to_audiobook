@@ -19,6 +19,7 @@ export default {
     const headers = new Headers();
     for (const name of [
       "Authorization",
+      "Idempotency-Key",
       "Content-Type",
       "Range",
       "Stripe-Signature",

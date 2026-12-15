@@ -56,7 +56,7 @@ def test_fifo_partial_refund_and_renew(store, monkeypatch):
     for _ in range(2):
         b.settle(db, user, "j", 500_000)
     assert list(db.scalars(select(b.Credit.remaining).order_by(b.Credit.id))) == [0, 100000, 400000]
-    b.portal(user, db)
+    b.portal(b.PortalAction(cancel_pending=True), uuid4(), user, db)
     assert user.cancel_pending and b.balance(db, user)["available"] == 500000
     expires = user.expires_at
     monkeypatch.setattr(b, "now", lambda: expires)
@@ -106,7 +106,7 @@ def test_reminders_and_purge(store, monkeypatch):
     assert db.scalar(select(b.Credit.cents)) == 1499
 
 
-@pytest.mark.parametrize("count,margin", [(21, 2.67), (22, 2.74), (25, 2.92)])
+@pytest.mark.parametrize("count,margin", [(21, 5.94), (22, 6.01), (25, 6.19)])
 def test_budget(store, monkeypatch, count, margin):
     db, user = store
     monkeypatch.setattr(books, "usage", lambda db, ts: [], raising=False)
@@ -115,51 +115,63 @@ def test_budget(store, monkeypatch, count, margin):
         db.add(b.Account(id=str(uuid4()), email="b@example.test", expires_at=user.expires_at))
     status = b.admin(user, db)
     assert status.margin_eur == margin
-    assert status.alert
+    assert status.alert == (count < 22)
     assert LOCAL_ID not in str(status) and "example.test" not in str(status)
-    assert status.voice_eur == round(5.4692 * count, 2)
+    assert status.voice_eur == round(2.2 * count, 2)
     with pytest.raises(HTTPException):
         b.admin(b.Account(id=str(uuid4())), db)
 
 
-def test_wave_is_personal_time_limited_and_separate_from_characters(store, monkeypatch):
+def test_azure_balances_refund_and_expiry(store, monkeypatch):
     db, user = store
     ts = b.now()
     monkeypatch.setattr(b, "now", lambda: ts)
     with pytest.raises(HTTPException) as error:
-        b.checkout(purchase("wave"), user, db)
+        b.checkout(purchase("azure"), user, db)
     assert error.value.status_code == 402
     b.grant(db, user, "essential", "sub1", ts, ts + b.DAY)
     before = b.admin(user, db)
-    order = purchase("wave")
+    order = purchase("azure")
     for _ in range(2):
         b.checkout(order, user, db)
     status = b.account(user, db)
-    expiry = ts + 30 * b.DAY
-    assert status.wave_expires_at == expiry
-    assert status.wave_days == 30 and status.wave_price_cents == 299
+    assert status.monthly_allowance == 400_000 and status.monthly_price_cents == 1499
+    assert {t.characters: t.cents for t in status.topups} == {200000: 499, 400000: 899, 800000: 1699}
+    assert status.azure_available == status.azure_pack == 200_000
+    assert status.azure_price_cents == 799
     assert status.available == status.monthly == 400_000 and status.packs == 0
-    assert b.wave_expires_at(db, b.Account(id="other"), ts) == 0
+    assert b.azure_balance(db, b.Account(id="other"), ts) == 0
     report = b.admin(user, db)
-    assert report.wave_sales == 1 and report.wave_eur == 2.99
+    assert report.azure_sales == 1 and report.azure_eur == 7.99
     assert report.mrr_eur == before.mrr_eur == 14.99
     assert not report.recharges and not report.recharges_eur
-    assert report.net_eur - before.net_eur == pytest.approx(2.99 * .718 - .25, abs=.01)
-    with pytest.raises(HTTPException) as error:
-        b.checkout(purchase("wave"), user, db)
-    assert error.value.status_code == 409
+    assert report.net_eur - before.net_eur == pytest.approx(7.99 * .718 - .25, abs=.01)
+    with pytest.raises(HTTPException):
+        b.reserve(db, user, "too-big", 200001, azure=True)
+    b.reserve(db, user, "extra", 200000, azure=True)
+    b.settle(db, user, "extra", 50)
+    assert b.account(user, db).azure_available == 199950
+    assert b.balance(db, user)["available"] == 400000
     ts += b.DAY
-    assert not b.account(user, db).available
+    assert not b.account(user, db).azure_available
     b.checkout(purchase("essential"), user, db)
-    assert b.account(user, db).wave_expires_at == expiry
-    ts = expiry
-    assert not b.account(user, db).wave_expires_at
-    b.checkout(purchase("wave"), user, db)
-    assert b.account(user, db).wave_expires_at == expiry + 30 * b.DAY
+    assert b.account(user, db).azure_available == 199950
+    ts += 366 * b.DAY
+    assert not b.account(user, db).azure_balance
+
+
+def test_portal_delayed_retry_does_not_cancel_again(store):
+    db, user = store
+    b.ensure_account(db, user)
+    first, second = uuid4(), uuid4()
+    b.portal(b.PortalAction(cancel_pending=True), first, user, db)
+    b.portal(b.PortalAction(cancel_pending=False), second, user, db)
+    b.portal(b.PortalAction(cancel_pending=True), first, user, db)
+    assert not user.cancel_pending
 
 
 def cloud(monkeypatch):
-    for k, v in dict(MODE="cloud", APP_URL="https://example.test",
+    for k, v in dict(MODE="cloud", AZURE_SPEECH_KEY="test", APP_URL="https://example.test",
                      MAIL_FROM="a@example.test", MAIL_PROVIDER="brevo", MAIL_API_KEY="test",
                      STRIPE_SECRET_KEY="sk_test_key", STRIPE_WEBHOOK_SECRET="whsec_key").items():
         monkeypatch.setenv(k, v)
@@ -226,18 +238,18 @@ def test_webhook_and_checkout(store, monkeypatch):
             assert send("checkout.session.completed", session) == 200
         assert db.scalar(select(b.Order.expires)) == 0
         monkeypatch.setattr(b.stripe.checkout.Session, "create", lambda **kw: SimpleNamespace(
-            url="https://checkout.stripe.com/wave", id="cs_wave", expires_at=ts + 86400,
-            currency="eur", amount_total=299))
-        b.checkout(purchase("wave"), user, db)
-        wave = dict(session, id="cs_wave", amount_total=299)
+            url="https://checkout.stripe.com/azure", id="cs_azure", expires_at=ts + 86400,
+            currency="eur", amount_total=799))
+        b.checkout(purchase("azure"), user, db)
+        azure = dict(session, id="cs_azure", amount_total=799)
         for invalid in [dict(payment_status="unpaid"), dict(amount_total=298), dict(currency="usd"),
                         dict(id="other"), dict(customer="other")]:
-            assert send("checkout.session.completed", {**wave, **invalid}) == 200
-            assert not b.wave_expires_at(db, user, ts)
+            assert send("checkout.session.completed", {**azure, **invalid}) == 200
+            assert not b.azure_balance(db, user, ts)
         for _ in range(2):
-            assert send("checkout.session.completed", wave) == 200
-        assert b.wave_expires_at(db, user, ts) == ts + 30 * b.DAY
-        assert len(db.scalars(select(b.Credit).filter_by(product="wave")).all()) == 1
+            assert send("checkout.session.completed", azure) == 200
+        assert b.azure_balance(db, user, ts) == 200000
+        assert len(db.scalars(select(b.Credit).filter_by(product="azure")).all()) == 1
         assert send("customer.subscription.deleted", sub) == 200
         assert user.cancel_pending and b.balance(db, user)["available"] == 1200000
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_invalid")
@@ -290,7 +302,7 @@ def test_reactivation_before_next_cleanup(store, monkeypatch, days, purged):
     assert b.balance(db, user) == dict(monthly=400000, packs=200000, available=600000)
 
 
-@pytest.mark.parametrize("product", ["200", "essential", "wave"])
+@pytest.mark.parametrize("product", ["200", "essential", "azure"])
 def test_open_checkout_reused_across_concurrent_requests(store, monkeypatch, product):
     db, user = store
     cloud(monkeypatch)
@@ -318,9 +330,9 @@ def test_open_checkout_reused_across_concurrent_requests(store, monkeypatch, pro
         assert list(pool.map(start, requests)) == ["https://example.test/1"] * 2
     assert len(issued) == 1
     assert issued[0]["api_key"].startswith("sk_test_")
-    if product == "wave":
+    if product == "azure":
         assert issued[0]["mode"] == "payment"
-        assert issued[0]["line_items"] == [dict(price="price_wave", quantity=1)]
+        assert issued[0]["line_items"] == [dict(price="price_azure", quantity=1)]
     future = b.now() + 2 * b.DAY
     monkeypatch.setattr(b, "now", lambda: future)
     assert [start(r) for r in requests] == ["https://example.test/1"] * 2
@@ -353,3 +365,17 @@ def test_bad_checkout_never_redirects(store, monkeypatch, amount, live):
         b.checkout(purchase(), user, db)
     assert exc.value.status_code == 502
     assert not db.scalar(select(b.Order))
+
+
+def test_google_only_deployment_never_sells_azure(store, monkeypatch):
+    db, user = store
+    b.ensure_account(db, user)
+    db.commit()
+    cloud(monkeypatch)
+    monkeypatch.delenv("STRIPE_PRICE_AZURE")
+    monkeypatch.delenv("AZURE_SPEECH_KEY")
+    b.check_config()
+    assert not b.account(user, db).azure_price_cents
+    with pytest.raises(HTTPException) as error:
+        b.checkout(purchase("azure"), user, db)
+    assert error.value.status_code == 409

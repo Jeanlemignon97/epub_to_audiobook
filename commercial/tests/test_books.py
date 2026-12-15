@@ -31,6 +31,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "duration", lambda _: 10)
     # No lifespan here. Advance the worker explicitly between assertions.
     c = TestClient(main.app, base_url="https://testserver")
+    def identify(request):
+        if request.method == "POST" and request.url.path.startswith(LIB):
+            request.headers.setdefault("Idempotency-Key", str(uuid4()))
+    c.event_hooks["request"].append(identify)
     yield c
     c.close()
     engine.dispose()
@@ -148,38 +152,41 @@ def test_preview_budget(client):
     assert available(c) == 400000
 
 
-def test_wave_option_gates_generation_but_never_replay(client, monkeypatch):
+def test_azure_pack_gates_generation_but_never_replay(client, monkeypatch):
     # Keep isolated local storage, simulated checkout and the fake TTS worker.
     with monkeypatch.context() as m:
         m.setenv("MODE", "cloud")
+        m.setenv("STRIPE_PRICE_AZURE", "price_azure")
+        m.setenv("AZURE_SPEECH_KEY", "example")
         catalog = media.voices()
     monkeypatch.setattr(media, "voices", lambda: catalog)
     book = upload(client)
     voices = client.get(API + "/voices").json()
-    assert voices[0]["id"] == "fr-FR-HenriNeural" and not voices[0]["requires_wave"]
-    wave = dict(voice="fr-FR-Wavenet-G", start=0, end=0)
-    sample = dict(voice=wave["voice"], chapter=0)
+    assert voices[0]["id"] == "fr-FR-Wavenet-G" and not voices[0]["requires_azure"]
+    azure = dict(voice="fr-FR-HenriNeural", start=0, end=0)
+    sample = dict(voice=azure["voice"], chapter=0)
     assert client.post(book + "/preview", json=sample).status_code == 402
     for v in voices:
-        if v["requires_wave"]:
-            assert client.post(book + "/convert", json=dict(wave, voice=v["id"])).status_code == 402
+        if v["requires_azure"]:
+            assert client.post(book + "/convert", json=dict(azure, voice=v["id"])).status_code == 402
     assert available(client) == 400_000 and not books.run_job()
-    assert client.post(book + "/convert", json=dict(wave, voice=voices[0]["id"])).is_success
+    assert client.post(book + "/convert", json=dict(azure, voice=voices[0]["id"])).is_success
     assert books.run_job() and available(client) == 399_500
-    pay = dict(product="wave", request_id=str(uuid4()))
+    pay = dict(product="azure", request_id=str(uuid4()))
     assert client.post(API + "/checkout", json=pay).is_success
     assert client.post(book + "/preview", json=sample).is_success
     assert available(client) == 399_500
-    assert client.post(book + "/convert", json=wave).is_success
-    assert available(client) == 399_000
+    assert client.post(book + "/convert", json=azure).is_success
+    assert available(client) == 399_500
+    assert client.get(API + "/account").json()["azure_available"] == 199_500
     with db.SessionLocal.begin() as s:
-        receipt = s.query(billing.Credit).filter_by(product="wave").one()
+        receipt = s.query(billing.Credit).filter_by(product="azure").one()
         receipt.expires = db.now()
     assert books.run_job()
     assert client.get(book + "/chapters/0/audio").is_success
     assert client.post(book + "/preview", json=sample).status_code == 402
-    assert client.post(book + "/convert", json=dict(wave, end=1)).status_code == 402
-    assert available(client) == 399_000
+    assert client.post(book + "/convert", json=dict(azure, end=1)).status_code == 402
+    assert available(client) == 399_500
 
 
 def test_remote_session(client, monkeypatch):
@@ -307,3 +314,101 @@ def test_long_chapter_lease(client, monkeypatch, reclaimed):
     assert books.run_job()
     assert len(calls) == (14 if reclaimed else 20)
     assert client.get(book).json()["status"] == ("running" if reclaimed else "ready")
+
+
+def test_upload_concurrent_replay_and_conflict(client):
+    key = {"Idempotency-Key": str(uuid4())}
+
+    def send(payload):
+        return client.post(LIB, files={"file": ("sample.epub", payload)}, headers=key)
+
+    available(client)
+    with ThreadPoolExecutor(2) as pool:
+        first, retry = pool.map(send, [b"abc", b"abc"])
+    assert first.is_success and first.json()["id"] == retry.json()["id"]
+    assert len(client.get(LIB).json()) == 1
+    assert send(b"different").status_code == 409
+    with db.SessionLocal() as s:
+        assert s.query(db.Receipt).count() == 1
+    assert client.delete(LIB + "/" + first.json()["id"]).is_success
+    assert send(b"abc").status_code == 404
+    assert not client.get(LIB).json()
+
+
+def test_preview_once_even_while_pending(client, monkeypatch):
+    from threading import Event
+    url = upload(client) + "/preview"
+    headers = {"Idempotency-Key": str(uuid4())}
+    started, release = Event(), Event()
+
+    def synth(*args):
+        started.set()
+        assert release.wait(5)
+        return b"sample"
+
+    fake = Mock(side_effect=synth)
+    monkeypatch.setattr(media, "synthesize", fake)
+
+    def send(chapter=0):
+        return client.post(url, json=dict(voice="local-fr", chapter=chapter), headers=headers)
+
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(send)
+        assert started.wait(5)
+        try:
+            assert send().status_code == 409
+        finally:
+            release.set()
+        assert first.result().content == b"sample"
+    assert send().content == b"sample"
+    assert send(1).status_code == 409
+    assert fake.call_count == 1
+    with db.SessionLocal() as s:
+        assert s.query(db.Generation).count() == 1
+        assert len(s.get(db.Account, auth.LOCAL_ID).previews) == 1
+
+
+def test_old_conversion_retry_cannot_overwrite_a_new_voice(client):
+    url = upload(client) + "/convert"
+    key = {"Idempotency-Key": str(uuid4())}
+    assert client.post(url, json=ORDER, headers=key).is_success
+    assert books.run_job()
+    other = dict(ORDER, voice="local-en")
+    assert client.post(url, json=other, headers=key).status_code == 409
+    assert client.post(url, json=other).is_success
+    assert books.run_job()
+    balance = available(client)
+    retry = client.post(url, json=ORDER, headers=key)
+    assert retry.json()["voice"] == "local-en"
+    assert not books.run_job() and available(client) == balance
+    client.event_hooks["request"].clear()
+    assert client.post(url, json=ORDER).status_code == 422
+
+
+def test_preview_failure_is_terminal_for_one_key(client, monkeypatch):
+    book = upload(client)
+    fake = Mock(side_effect=[OSError(), b"second attempt"])
+    monkeypatch.setattr(media, "synthesize", fake)
+    data = dict(voice="local-fr", chapter=0)
+    key = {"Idempotency-Key": str(uuid4())}
+    for _ in range(2):
+        response = client.post(book + "/preview", headers=key, json=data)
+        assert response.status_code == 503
+        assert response.headers["Idempotency-Status"] == "failed"
+    assert client.post(book + "/preview", json=data).content == b"second attempt"
+    assert fake.call_count == 2
+
+
+def test_receipts_scoped_to_account_and_pruned(client, monkeypatch):
+    headers = {"Idempotency-Key": str(uuid4())}
+    def send():
+        return client.post(LIB, headers=headers, files={"file": ("sample.epub", b"sample")}).json()["id"]
+    first = send()
+    with monkeypatch.context() as m:
+        m.setattr(auth, "identity", lambda _: ("another-reader", "other@example.test"))
+        assert first != send()
+    assert send() == first
+    with db.SessionLocal.begin() as s:
+        assert s.query(db.Receipt).count() == 2
+        books.receipts.prune(s, db.now() + 86401)
+        assert s.query(db.Receipt).count() == 0

@@ -9,10 +9,13 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.orm import Session
 
-from . import billing, media, storage
+from . import billing, media, receipts, storage
+from .narration.application import AlreadyConverting, Chapter as ChapterInput, start_conversion
+from .narration.domain import AZURE_IDS, count_preview
+from .narration.sql import ConversionWriter
 from .auth import current, media_reader
 from .db import (MODE, Account, Book as Record, Cleanup, Generation, Job, SessionLocal,
                  VoiceCost, get_db, lock_account, now, uid)
@@ -53,7 +56,7 @@ class Voice(BaseModel):
     id: str
     label: str
     lang: str
-    requires_wave: bool
+    requires_azure: bool
 
 
 class Preview(BaseModel):
@@ -127,13 +130,9 @@ def _texts(book):
     return json.loads(storage.read(_prefix(book) + "texts.json"))
 
 
-def _check_voice(db, user, voice):
-    _active(user)
-    selected = next((v for v in media.voices() if v["id"] == voice), None)
-    if not selected:
+def _check_voice(voice):
+    if not any(item["id"] == voice for item in media.voices()):
         raise HTTPException(422, "Voix indisponible.")
-    if selected["requires_wave"] and not billing.wave_expires_at(db, user, now()):
-        raise HTTPException(402, "Activez l’option Google WaveNet dans Mon compte ou choisissez une voix incluse.")
 
 
 def _clean():
@@ -187,11 +186,19 @@ def details(id: str, db: DB, user: Reader) -> Book:
 
 
 @router.post("/books")
-def upload(file: UploadFile, db: DB, user: Reader) -> Book:
+def upload(file: UploadFile, db: DB, user: Reader, key: receipts.Key) -> Book:
     _active(user)
     data = file.file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "Le fichier dépasse 32 Mio.")
+    # Fast replay before parsing. The authoritative check happens under lock
+    # at publication because storage writes are intentionally outside the lock.
+    if db.get(receipts.Receipt, (user.id, str(key))):
+        user = lock_account(db, user.id)
+        receipt, replay = receipts.claim(db, user, key, "upload", data)
+        if replay:
+            return _book(db, user, receipt.result)
+        db.rollback()
     try:
         parsed = media.parse_epub(data)
     except ValueError as exc:
@@ -211,7 +218,15 @@ def upload(file: UploadFile, db: DB, user: Reader) -> Book:
         storage.put(prefix + "texts.json", raw, "application/json")
         if cover:
             storage.put(prefix + "cover.jpg", cover, "image/jpeg")
-        _active(lock_account(db, user.id))
+        user = lock_account(db, user.id)
+        _active(user)
+        receipt, replay = receipts.claim(db, user, key, "upload", data)
+        if replay:
+            staged.due = now()
+            db.commit()
+            _clean()
+            return _book(db, user, receipt.result)
+        receipt.result = book.id
         db.add(book)
         _publish(db, staged)
         db.commit()
@@ -273,8 +288,10 @@ def save_reading(id: str, data: Reading, db: DB, user: Reader) -> Book:
     book = _book(db, user, id)
     for position in [data, *data.bookmarks]:
         _chapter(book, position.chapter)
-    book.last_read = now()
-    book.state = {**book.state, **data.model_dump()}
+    updated = {**book.state, **data.model_dump()}
+    if updated != book.state:
+        book.last_read = now()
+        book.state = updated
     db.commit()
     return book
 
@@ -336,64 +353,98 @@ def audio(id: str, index: int, db: DB, user: MediaReader,
     return Response(raw[first:last + 1], 206, headers, media_type="audio/mpeg")
 
 
+def _preview_error(voice):
+    detail = ("Microsoft Edge est indisponible. Vérifiez Internet et réessayez."
+              if voice.startswith("edge-") else "Extrait indisponible. Demandez un nouvel extrait.")
+    return HTTPException(503, detail, headers={"Idempotency-Status": "failed"})
+
+
 @router.post("/books/{id}/preview", response_class=Response, responses={200: MP3})
-def preview(id: str, data: Preview, db: DB, user: Reader):
+def preview(id: str, data: Preview, db: DB, user: Reader, key: receipts.Key):
     user = lock_account(db, user.id)
-    _check_voice(db, user, data.voice)
+    _active(user)
     book = _book(db, user, id)
+    receipt, replay = receipts.claim(db, user, key, "preview/" + id, data.model_dump())
+    if replay:
+        if receipt.result == "failed":
+            raise _preview_error(data.voice)
+        return Response(storage.read(_prefix(book) + receipt.result), media_type="audio/mpeg")
+    _check_voice(data.voice)
     _chapter(book, data.chapter)
-    recent = [t for t in user.previews if t > now() - 3600]
-    if len(recent) >= 10:
-        raise HTTPException(429, "Limite de dix extraits par heure atteinte.")
-    user.previews = recent + [now()]
-    db.commit()
-    excerpt = _texts(book)[data.chapter][:430]
+    azure = data.voice in AZURE_IDS
+    ts = now()
+    if azure and not billing.azure_balance(db, user, ts):
+        raise HTTPException(402, "Un solde Azure est nécessaire pour cet extrait.")
     try:
-        raw = media.synthesize(excerpt, data.voice)
-    except Exception:
-        if data.voice.startswith("edge-"):
-            raise HTTPException(503, "Microsoft Edge est indisponible. Vérifiez Internet et réessayez.") from None
-        raise HTTPException(503, "Extrait indisponible.") from None
-    db.add(Generation(user_id=user.id, characters=len(excerpt)))
+        user.previews = count_preview(user.previews, ts)
+    except ValueError as exc:
+        raise HTTPException(429, str(exc)) from None
+    filename = "sample-" + uid() + ".mp3"
+    path = _prefix(book) + filename
+    # Claim before calling TTS. Release the account lock during synthesis.
+    db.add(Cleanup(key=path, due=receipt.expires))
     db.commit()
+    try:
+        excerpt = _texts(book)[data.chapter][:430]
+        raw = media.synthesize(excerpt, data.voice)
+        storage.put(path, raw, "audio/mpeg")
+    except Exception:
+        receipt.result = "failed"
+        db.commit()
+        raise _preview_error(data.voice) from None
+    user = lock_account(db, user.id)
+    receipt.result = filename
+    db.add(Generation(user_id=user.id, characters=len(excerpt), azure=azure))
+    # A deletion may have overtaken the upload. Remove the orphan promptly.
+    if not db.scalar(select(Record.id).filter_by(id=id, user_id=user.id)):
+        db.get(Cleanup, path).due = now()
+        db.commit()
+        _clean()
+        raise HTTPException(404, "Livre introuvable.")
+    db.commit()
+    _active(user)
     return Response(raw, media_type="audio/mpeg")
 
 
 @router.post("/books/{id}/convert")
-def convert(id: str, data: Convert, db: DB, user: Reader) -> Book:
+def convert(id: str, data: Convert, db: DB, user: Reader, key: receipts.Key) -> Book:
     user = lock_account(db, user.id)
-    _check_voice(db, user, data.voice)
+    _active(user)
     book = _book(db, user, id)
-    if not data.start <= data.end < len(book.chapters):
-        raise HTTPException(422, "Choisissez une plage de chapitres valide.")
-    pending = [i for i in range(data.start, data.end + 1)
-               if book.chapters[i].get("voice") != data.voice]
-    if book.status in {"running", "queued"}:
-        job = db.scalar(select(Job).filter_by(book_id=id))
-        if book.voice == data.voice and job.pending == pending:
-            return book
-        raise HTTPException(409, "Conversion déjà en cours.")
-    if not pending:
+    receipt, replay = receipts.claim(db, user, key, "convert/" + id, data.model_dump())
+    if replay:
         return book
-    total = sum(book.chapters[i]["characters"] for i in pending)
-    job = Job(id=uid(), book_id=id, user_id=user.id, pending=pending, total=total)
-    billing.reserve(db, user, job.id, total)
-    db.add(job)
-    book.voice, book.status, book.progress = data.voice, "queued", 0
-    book.eta = book.error = None
+    _check_voice(data.voice)
+    job = db.scalar(select(Job).filter_by(book_id=id))
+    try:
+        start_conversion(
+            ConversionWriter(db, user, book),
+            [ChapterInput(c.get("voice"), c["characters"]) for c in book.chapters],
+            data.voice, data.start, data.end, (book.voice, job.pending) if job else None,
+        )
+    except AlreadyConverting:
+        raise HTTPException(409, "Conversion déjà en cours.") from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    receipt.result = book.id
     db.commit()
     return book
 
 
 def usage(db, since: int):
-    chars = dict(db.execute(select(Generation.user_id, func.sum(Generation.characters))
-                            .where(Generation.created >= since).group_by(Generation.user_id)).all())
+    generated = db.execute(select(
+        Generation.user_id, func.sum(Generation.characters),
+        func.sum(case((Generation.azure, Generation.characters), else_=0)),
+    ).where(Generation.created >= since).group_by(Generation.user_id)).all()
+    chars = {owner: total for owner, total, _ in generated}
+    azure = {owner: n for owner, _, n in generated}
     sizes = dict(db.execute(select(Record.user_id, func.sum(Record.size))
                             .group_by(Record.user_id)).all())
     month = datetime.fromtimestamp(since, UTC).strftime("%Y-%m")
     costs = {owner: micros / 1_000_000 for owner, micros in db.execute(
         select(VoiceCost.user_id, VoiceCost.micros).filter_by(month=month))}
-    return [dict(user_id=k, characters=int(chars.get(k, 0)), bytes=int(sizes.get(k, 0)),
+    return [dict(user_id=k, characters=int(chars.get(k, 0)), azure_characters=int(azure.get(k, 0)),
+                 bytes=int(sizes.get(k, 0)),
                  cost_eur=costs.get(k)) for k in chars.keys() | sizes.keys() | costs.keys()]
 
 
@@ -439,7 +490,7 @@ def _chapter_done(claim, index, audio, duration, started, previous):
             raise
         user = lock_account(db, claim.user_id)
         job = db.get(Job, claim.id)
-        if not job or job.lease != claim.lease:
+        if not job or job.lease != claim.lease or not job.pending or job.pending[0] != index:
             staged.due = now()
             db.commit()
             return False
@@ -453,7 +504,7 @@ def _chapter_done(claim, index, audio, duration, started, previous):
         book.chapters = chapters
         book.size += len(audio) - old.get("size", 0)
         _publish(db, staged)
-        db.add(Generation(user_id=user.id, characters=old["characters"]))
+        db.add(Generation(user_id=user.id, characters=old["characters"], azure=book.voice in AZURE_IDS))
         job.used += old["characters"]
         job.pending = job.pending[1:]
         job.expires = now() + LEASE
