@@ -336,6 +336,58 @@ def test_upload_concurrent_replay_and_conflict(client):
     assert not client.get(LIB).json()
 
 
+def test_same_epub_in_two_tabs_reuses_audio_and_balance(client, tmp_path, monkeypatch):
+    available(client)
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.map(upload, [client, client])
+    assert first == second and len(client.get(LIB).json()) == 1
+    assert len(list(tmp_path.rglob("texts.json"))) == 1
+    assert client.post(first + "/convert", json=ORDER).is_success
+    assert composition.worker().run()
+    assert client.put(first + "/favorite", json={"favorite": True}).is_success
+    with db.SessionLocal.begin() as s:
+        s.query(db.Receipt).delete()
+    with monkeypatch.context() as m:
+        m.setattr(media, "parse_epub", Mock(side_effect=AssertionError("Already imported")))
+        m.setattr(storage, "put", Mock(side_effect=AssertionError("Already stored")))
+        replay = client.post(LIB, files={"file": ("renamed.epub", b"sample")})
+        assert replay.is_success and LIB + "/" + replay.json()["id"] == first
+        assert replay.json()["state"]["favorite"] and replay.json()["status"] == "ready"
+        assert "source_sha256" not in replay.json()
+    assert client.post(first + "/convert", json=ORDER).is_success
+    assert not composition.worker().run() and available(client) == 399497
+    other = client.post(LIB, files={"file": ("sample.epub", b"revised")})
+    assert other.is_success and LIB + "/" + other.json()["id"] != first
+    assert client.delete(first).is_success
+    assert upload(client) != first
+
+
+def test_import_identity_is_private_and_bound_to_each_request(client, monkeypatch):
+    original = upload(client)
+    key = {"Idempotency-Key": str(uuid4())}
+    def send(payload):
+        return client.post(LIB, files={"file": ("book.epub", payload)}, headers=key)
+    assert LIB + "/" + send(b"sample").json()["id"] == original
+    assert send(b"different").status_code == 409
+    other_id = db.uid()
+    monkeypatch.setattr(auth, "identity", lambda _: (other_id, "another@example.test"))
+    assert LIB + "/" + send(b"sample").json()["id"] != original
+    assert len(client.get(LIB).json()) == 1
+
+
+def test_legacy_import_checks_text_and_cover_before_reusing_book(client, tmp_path):
+    original = upload(client)
+    with db.SessionLocal.begin() as s:
+        s.query(db.Book).one().source_sha256 = None
+    assert upload(client) == original
+    with db.SessionLocal.begin() as s:
+        book = s.query(db.Book).one()
+        assert book.source_sha256
+        book.source_sha256 = None
+    next(tmp_path.rglob("cover.jpg")).write_bytes(b"edited")
+    assert upload(client) != original
+
+
 def test_preview_once_even_while_pending(client, monkeypatch):
     from threading import Event
     url = upload(client) + "/preview"

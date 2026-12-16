@@ -58,6 +58,39 @@ def test_import():
     ]
 
 
+def test_split_chapter_title_is_one_track_but_subsections_are_preserved():
+    book = media.parse_epub(epub({
+        "e/toc.xhtml": """<nav><a href="b.xhtml#intro">Chapitre 1 : Au large</a>
+          <a href="b.xhtml#end">Le retour</a></nav>""",
+        "e/b.xhtml": """<body><h2 id="intro"><a>Chapitre 1</a><br/></h2>
+          <h3 class="sigil_not_in_toc">Au large</h3><p>Le vent se lève.</p>
+          <h3>La côte</h3><p>Enfin !</p><h3 id="end">Le retour</h3><p>Fin.</p></body>""",
+    }))
+    assert book["chapters"] == [
+        dict(title="Chapitre 1 : Au large", text="Chapitre 1\n\nAu large\n\nLe vent se lève."),
+        dict(title="La côte", text="La côte\n\nEnfin !"),
+        dict(title="Le retour", text="Le retour\n\nFin."),
+    ]
+
+
+def test_epub2_navigation_and_standalone_publisher_page_do_not_become_tracks():
+    book = media.parse_epub(epub({
+        "e/content.opf": """<package><metadata><title>Le livre</title></metadata>
+          <manifest><item id="legal" href="copyright.xhtml" media-type="application/xhtml+xml"/>
+          <item id="toc" href="sommaire.xhtml" media-type="application/xhtml+xml"/>
+          <item id="c" href="b.xhtml" media-type="application/xhtml+xml"/>
+          <item id="n" href="book.ncx" media-type="application/x-dtbncx+xml"/></manifest>
+          <spine toc="n"><itemref idref="legal"/><itemref idref="toc"/><itemref idref="c"/></spine>
+          <guide><reference type="toc" href="sommaire.xhtml"/></guide></package>""",
+        "e/book.ncx": """<ncx><navMap><navPoint><navLabel><text>Au large</text></navLabel>
+          <content src="b.xhtml"/></navPoint></navMap></ncx>""",
+        "e/copyright.xhtml": "<body><p>Copyright © 2026</p><p>ISBN 123456</p></body>",
+        "e/sommaire.xhtml": """<body><p>Table des matières</p><a href="b.xhtml">Au large</a></body>""",
+        "e/b.xhtml": "<body><h1>Au large</h1><p>Le récit continue.</p></body>",
+    }))
+    assert book["chapters"] == [dict(title="Au large", text="Au large\n\nLe récit continue.")]
+
+
 @pytest.mark.parametrize("extra", [
     {"META-INF/encryption.xml": "<enc/>"}, {"../escape": "x"},
     {"bad": "x" * 100000}, {"e/b.xhtml": "<body/>"},

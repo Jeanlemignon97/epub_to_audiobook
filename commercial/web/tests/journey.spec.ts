@@ -24,6 +24,18 @@ test("EPUB réel, voix système, écoute, reprise et forfait local", async ({
   await expect(page.getByText("Prêt à écouter", { exact: true })).toBeVisible({
     timeout: 45000,
   });
+  // A new user action in a separate tab has its own Idempotency-Key.
+  const duplicate = await browser.newPage({ baseURL });
+  await duplicate.goto("/#import");
+  await duplicate.locator('input[type="file"]').setInputFiles("public/traversee.epub");
+  await duplicate.getByRole("checkbox").check();
+  await duplicate.getByRole("button", { name: "Préparer l’écoute" }).click();
+  await expect(
+    duplicate.getByRole("button", { name: "Déjà converti avec cette voix" }),
+  ).toBeDisabled();
+  await duplicate.close();
+  await page.reload();
+  await expect(page.getByLabel("Supprimer · La traversée")).toHaveCount(1);
   await button("Reprendre").click();
   await expect(page.getByText(/Le quai était/)).toBeVisible();
   const player = page.locator("audio");

@@ -27,13 +27,15 @@ Créer un UUID par intention utilisateur et l’enregistrer avant le premier env
 
 | Action | Identifiant | Effet d’une répétition |
 |---|---|---|
-| `POST /books` | En-tête `Idempotency-Key` | Même livre. L’empreinte porte sur les octets de l’EPUB, indépendamment du multipart. |
+| `POST /books` | En-tête `Idempotency-Key` | Un même EPUB retrouve sa fiche sur le compte, même avec deux clés différentes ou après expiration du reçu. |
 | `POST /books/{id}/preview` | Même en-tête | Extrait privé déjà généré, sans nouvelle synthèse ni consommation supplémentaire. |
 | `POST /books/{id}/convert` | Même en-tête | État courant du livre, sans nouvelle réservation, même si sa voix a changé depuis. |
 | `POST /portal` | Même en-tête et corps `{"cancel_pending":true}` ou `false` | En local, fixe l’état désiré. En hébergement, ouvre le portail Stripe avec une clé dérivée, la résiliation s’effectue dans Stripe. |
 | `POST /checkout` | UUID `request_id` dans le corps | Même commande pour le même compte et le même produit. Une commande et un reçu de paiement distincts assurent la déduplication. |
 | `PUT` préférences, lecture et favoris | État cible | La dernière écriture reçue prévaut. La répétition à l’identique conserve la date de lecture. |
 | `DELETE /books/{id}` | Identifiant de livre | Une seule suppression. Une demande ultérieure peut répondre 404. |
+
+L’empreinte SHA-256 du fichier reste associée à la fiche du lecteur jusqu’à sa suppression. Le nom du fichier et le conteneur multipart ne changent pas cette empreinte. Pour les anciennes fiches sans empreinte, Liséo compare le titre, l’auteur, les titres et textes des chapitres et la couverture lors du prochain import. Un ancien découpage différent peut donc donner une nouvelle fiche. Aucune fusion automatique des fiches historiques n’est effectuée. L’empreinte reste privée sur le serveur.
 
 Les [reçus](app/core/receipts.py) d’import, d’extrait, de conversion et du portail local durent 24 heures par compte. Une clé utilisée pour une autre commande dans ce périmètre donne 409. Si une synthèse est en cours, attendre le délai `Retry-After` avant de réessayer avec la même clé. Après 15 minutes sans résultat, vérifier l’état avant de demander un nouvel extrait. Un échec définitif d’extrait porte `Idempotency-Status: failed`. Un livre supprimé ne peut être restauré par une répétition. Les extraits sont privés et inscrits pour suppression dès leur création. La maintenance purge les reçus expirés.
 

@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import JSON, BigInteger, ForeignKey, String, create_engine, event, inspect, select, text, update
+from sqlalchemy import JSON, BigInteger, ForeignKey, Index, String, create_engine, event, inspect, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -113,8 +113,10 @@ class Message(Base):
 
 class Book(Base):
     __tablename__ = "books"
+    __table_args__ = (Index("uq_books_reader_source", "user_id", "source_sha256", unique=True),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    source_sha256: Mapped[str | None] = mapped_column(String(64))
     # Starts at import time and advances with each saved reading position.
     last_read: Mapped[int] = mapped_column("created", BigInteger, default=now)
     title: Mapped[str]
@@ -194,6 +196,10 @@ def init_db():
         with engine.begin() as conn:
             if "azure" not in {c["name"] for c in inspect(conn).get_columns("generations")}:
                 conn.execute(text("ALTER TABLE generations ADD COLUMN azure BOOLEAN NOT NULL DEFAULT false"))
+            if "source_sha256" not in {c["name"] for c in inspect(conn).get_columns("books")}:
+                conn.execute(text("ALTER TABLE books ADD COLUMN source_sha256 VARCHAR(64)"))
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_books_reader_source "
+                              "ON books(user_id, source_sha256)"))
     else:
         # Migrations, including RLS and revokes, must be applied before startup.
         with engine.connect() as conn:

@@ -1,5 +1,6 @@
 """Private library use cases. HTTP and worker callers use the same rights and ledger."""
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Callable
 from uuid import uuid4
 
@@ -76,23 +77,65 @@ class Library:
     def list_books(self, user):
         return self.store.library(user.id)
 
+    def _legacy_match(self, user, parsed):
+        # Older books have no EPUB on disk. Check all retained content before
+        # associating a source hash. Never merge by title or filename alone.
+        candidates = self.store.unindexed(user.id, parsed["title"], parsed["author"])
+        for book in candidates:
+            if book.cover != bool(parsed["cover"]):
+                continue
+            if [c["title"] for c in book.chapters] != [c["title"] for c in parsed["chapters"]]:
+                continue
+            try:
+                if self.objects.texts(prefix(book)) != [c["text"] for c in parsed["chapters"]]:
+                    continue
+                if book.cover and self.objects.read(prefix(book) + "cover.jpg") != parsed["cover"]:
+                    continue
+            except Exception:
+                raise Failure("unavailable", "Impossible de vérifier le livre existant.") from None
+            return book.id
+        return None
+
+    def _reuse_upload(self, user, key, data, digest, legacy_id=None):
+        user = self.store.lock(user.id)
+        self.active(user)
+        receipt, replay = claim(self.store, self.clock(), user, key, "upload", data)
+        if replay:
+            return self.book(user, receipt.result)
+        book = self.store.imported(user.id, digest)
+        if not book and legacy_id:
+            candidate = self.store.find(user.id, legacy_id)
+            if candidate and candidate.source_sha256 is None:
+                candidate.source_sha256 = digest
+                book = candidate
+        if not book:
+            self.store.rollback()
+            return None
+        receipt.result = book.id
+        self.store.commit()
+        return book
+
     def upload(self, user, key, data):
         self.active(user)
         if len(data) > MAX_UPLOAD:
             raise Failure("large", "Le fichier dépasse 32 Mio.")
         # The definitive check is under lock at publication. Parsing and object
         # storage run without holding a database write lock.
-        if self.store.exists(user, key):
-            user = self.store.lock(user.id)
-            self.active(user)
-            receipt, replay = claim(self.store, self.clock(), user, key, "upload", data)
-            if replay:
-                return self.book(user, receipt.result)
-            self.store.rollback()
+        digest = sha256(data).hexdigest()
+        if self.store.exists(user, key) or self.store.imported(user.id, digest):
+            existing = self._reuse_upload(user, key, data, digest)
+            if existing:
+                return existing
         try:
             parsed = self.parse(data)
         except ValueError as exc:
             raise Failure("invalid", str(exc)) from None
+        legacy_id = self._legacy_match(user, parsed)
+        if legacy_id:
+            self.store.rollback()  # Re-read the candidate under the account lock.
+            existing = self._reuse_upload(user, key, data, digest, legacy_id)
+            if existing:
+                return existing
         ident = uid()
         path = f"{user.id}/{ident}/"
         self.store.stage(path, self.clock() + LEASE)
@@ -105,14 +148,18 @@ class Library:
             user = self.store.lock(user.id)
             self.active(user)
             receipt, replay = claim(self.store, self.clock(), user, key, "upload", data)
-            if replay:
+            # Two tabs or devices can send the same EPUB with different keys.
+            existing = self.book(user, receipt.result) if replay else self.store.imported(user.id, digest)
+            if existing:
+                receipt.result = existing.id
                 self.store.discard(path)
                 self.store.commit()
                 self.clean()
-                return self.book(user, receipt.result)
+                return existing
             receipt.result = ident
             book = self.store.add_book(
-                id=ident, user_id=user.id, title=parsed["title"], author=parsed["author"],
+                id=ident, user_id=user.id, source_sha256=digest,
+                title=parsed["title"], author=parsed["author"],
                 size=size + len(cover or b""), cover=bool(cover), chapters=[
                     dict(title=c["title"], characters=len(c["text"]), duration=0, ready=False)
                     for c in parsed["chapters"]])

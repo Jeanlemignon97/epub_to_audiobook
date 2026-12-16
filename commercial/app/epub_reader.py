@@ -124,6 +124,7 @@ def _lines(body, anchors):
 def _sections(html, anchors, fallback):
     lines, title, size = [], "", 0
     skip_contents = False
+    named_heading = False
     for line, heading, label in _lines(html.body or html, anchors):
         if heading or label:
             skip_contents = line.casefold() in {
@@ -131,6 +132,12 @@ def _sections(html, anchors, fallback):
             }
         if skip_contents:
             continue
+        # A single TOC label can span two adjacent headings, e.g.
+        # "Chapitre 1" and "Au large". Keep the paragraph pause between them.
+        if named_heading and heading and not label and len(lines) == 1:
+            if re.findall(r"\w+", title.casefold()) == re.findall(r"\w+", (lines[0] + " " + line).casefold()):
+                heading = False
+        named_heading = bool(label and heading)
         for start in range(0, len(line), 60_000):
             piece = line[start:start + 60_000]
             if lines and (heading or label or size + len(piece) > 60_000):
@@ -196,11 +203,19 @@ def _parse(z):
             target, fragment = _target(path, href)
             if target and label:
                 anchors[target][fragment] = label[:300]
+    # EPUB 2 often declares a second, visible table of contents in its guide.
+    # An anchor within a larger document must not hide that whole document.
+    navigation = set(navs.values())
+    for ref in package.findall("{*}guide/{*}reference"):
+        if ref.get("type") == "toc":
+            target, fragment = _target(opf, ref.get("href", ""))
+            if not fragment and target not in anchors:
+                navigation.add(target)
     chapters, seen, length = [], set(), 0
     input_size = 0
     for ref in package.findall("{*}spine/{*}itemref"):
         path, mime = items[ref.get("idref")]
-        if (ref.get("linear") == "no" or path in navs.values() or path in seen
+        if (ref.get("linear") == "no" or path in navigation or path in seen
                 or mime not in ("application/xhtml+xml", "text/html")):
             continue
         seen.add(path)
@@ -208,8 +223,16 @@ def _parse(z):
         if input_size > 24 * _MIB:
             raise _InvalidBook("Contenu EPUB trop volumineux.")
         html = _html(document(path))
+        # Only skip a short, dedicated legal page outside the published TOC.
+        # Keep notices embedded in chapters or explicitly listed by the author.
+        if (anchors and path not in anchors
+                and posixpath.basename(path).lower() in {"copyright.xhtml", "copyright.html"}
+                and not html.find(re.compile(r"^h[1-6]$"))):
+            notice = (html.body or html).get_text(" ", strip=True)
+            if len(notice) < 3000 and re.search(r"©|\bcopyright\b", notice, re.I):
+                continue
         fallback = _clean(html.title.get_text(" ")) if html.title else ""
-        for chapter in _sections(html, anchors[path], "" if fallback == title else fallback):
+        for chapter in _sections(html, anchors.get(path, {}), "" if fallback == title else fallback):
             chapters.append(chapter)
             length += len(chapter["text"])
             if len(chapters) > 1500 or length > 4_000_000:

@@ -119,6 +119,15 @@ class SqlStore:
     def find(self, owner, ident):
         return self.session.scalar(select(Record).filter_by(id=ident, user_id=owner))
 
+    def imported(self, owner, digest):
+        return self.session.scalar(select(Record).filter_by(user_id=owner, source_sha256=digest)
+                                   .execution_options(populate_existing=True))
+
+    def unindexed(self, owner, title, author):
+        return self.session.scalars(select(Record).filter_by(
+            user_id=owner, source_sha256=None, title=title, author=author)
+            .order_by(Record.last_read.desc(), Record.id)).all()
+
     def library(self, owner):
         return self.session.scalars(select(Record).filter_by(user_id=owner)
             .order_by(Record.last_read.desc(), Record.id)).all()
