@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from audiobook_generator.queue.models import BookAnalysis, BookJob, JobStatus
 from audiobook_generator.queue.runner import QueueRunner
 from audiobook_generator.queue.store import JobStore
@@ -97,6 +99,25 @@ def test_retry_returns_failed_job_to_pending(tmp_path: Path):
     runner.retry("job")
 
     assert store.get("job").status is JobStatus.PENDING
+
+
+@pytest.mark.parametrize("operation", ["pause", "delete"])
+def test_stale_pending_job_cannot_start_after_user_action(tmp_path, monkeypatch, operation):
+    store = JobStore(tmp_path / "queue.sqlite3")
+    job = store.add(make_job(tmp_path))
+    runner = QueueRunner(store, process_factory=lambda *a, **k: pytest.fail("unexpected synthesis"))
+    def select_and_intervene():
+        if operation == "pause":
+            runner.pause(job.id)
+        else:
+            store.delete(job.id)
+        return job
+    monkeypatch.setattr(store, "next_pending", select_and_intervene)
+    assert runner.run_next()
+    if operation == "pause":
+        assert store.get(job.id).status is JobStatus.PAUSED
+    else:
+        assert store.list_jobs() == []
 
 
 def test_tracks_use_full_epub_titles_from_manifest(tmp_path: Path):

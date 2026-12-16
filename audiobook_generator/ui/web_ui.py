@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import atexit
 import html
+import json
 import os
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import gradio as gr
 from audiobook_generator.config.ui_config import UiConfig
 from audiobook_generator.preparation.local_translate import OllamaTranslator
 from audiobook_generator.preparation.service import PreparationService
+from audiobook_generator.queue.models import JobStatus
 from audiobook_generator.queue.service import QueueService
 from audiobook_generator.ui.icons import BOOK_ICON
 from audiobook_generator.ui.preparation_view import (
@@ -51,7 +53,7 @@ def _refresh(service: QueueService, selected_id=None):
     ids = {job.id for job in jobs}
     selection = selected_id if selected_id in ids else (jobs[0].id if jobs else None)
     selected = next((job for job in jobs if job.id == selection), None)
-    download = selected.final_path if selected and selected.final_path else None
+    download = selected.final_path if selected and Path(selected.final_path).is_file() else None
     return (
         render_queue(jobs),
         gr.update(choices=selector_choices(jobs), value=selection),
@@ -182,6 +184,7 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
         return selected
 
     def add_books(files, provider, model, voice, max_cost, destination, api_key):
+        selection = None
         try:
             if not files:
                 raise ValueError("Sélectionnez au moins un fichier EPUB.")
@@ -192,15 +195,22 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                     return OPENAI_KEY_HINT, gr.skip(), *_refresh(service)
                 preparation.set_api_key(api_key)
                 ceiling = float(max_cost) if max_cost and float(max_cost) > 0 else None
+            reused = []
             jobs = service.add_books(
                 files, provider=provider, model=model if provider == "openai" else "",
                 voice=_voice_id(provider, voice), max_cost=ceiling, destination_dir=destination,
+                reused=reused,
             )
-            service.start()
-            message = f"✅ {len(jobs)} livre(s) ajouté(s). La conversion démarre dans l’ordre affiché."
+            selection = jobs[-1].id
+            if any(job.status is JobStatus.PENDING for job in jobs):
+                service.start()
+            added = len(files) - len(reused)
+            message = f"{added} livre(s) ajouté(s)." if added else ""
+            if reused:
+                message += " Livre déjà dans la file. Aucune conversion en double."
         except Exception as exc:
             message = f"❌ {exc}"
-        queue, selector, download = _refresh(service)
+        queue, selector, download = _refresh(service, selection)
         return message, None, queue, selector, download
 
     def preview_voice(provider, model, voice, api_key):
@@ -218,27 +228,35 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
         except Exception as exc:
             return None, f"❌ {exc}"
 
-    def act(action, selected_id):
-        if not selected_id:
-            return "Sélectionnez un livre dans la file.", *_refresh(service, selected_id)
+    def act(command):
+        selected_id = None
         try:
+            action, selected_id, _ = json.loads(command)
+            if not isinstance(selected_id, str) or not selected_id:
+                raise ValueError("Sélectionnez un livre dans la file.")
             if action == "pause":
                 service.pause(selected_id)
-                message = "⏸️ Mise en pause demandée."
+                message = "Arrêt demandé. Les chapitres terminés sont conservés."
             elif action == "resume":
                 service.resume(selected_id)
                 message = "▶️ Conversion remise dans la file."
             elif action == "retry":
                 service.retry(selected_id)
                 message = "↻ Nouvel essai lancé avec les chapitres déjà terminés."
-            else:
+            elif action == "delete":
                 service.delete(selected_id)
-                message = "Livre retiré de la file."
+                message = "Livre retiré de la file. Les fichiers exportés sont conservés."
+            else:
+                raise ValueError("Action inconnue.")
+        except KeyError:
+            message = "Ce livre a déjà été retiré de la file."
         except Exception as exc:
             message = f"❌ {exc}"
-        return message, *_refresh(service, selected_id)
+        return message, *_refresh(service, selected_id if isinstance(selected_id, str) else None)
 
     def remove_duplicates(selected_id):
+        if not selected_id:
+            return (gr.skip(),) * 4
         try:
             count = service.remove_duplicates()
             message = (
@@ -364,6 +382,7 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
         analytics_enabled=False,
         title="Mes livres audio",
         css_paths=css_path,
+        js=Path(__file__).with_name("queue_actions.js").read_text(encoding="utf-8"),
         fill_width=True,
     ) as ui:
         with gr.Column(elem_classes="app-shell", min_width=0):
@@ -389,8 +408,9 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                         )
                         add_button = gr.Button("Ajouter à la file et convertir", variant="primary", min_width=210)
                     notice = gr.Markdown("Vos conversions continuent même si vous fermez cette page.", elem_classes="inline-notice")
-                    gr.HTML("<div class='section-heading'><div><h2>File d’attente audio</h2><p>Suivez la progression et le temps estimé de vos livres.</p></div></div>")
-                    queue_html = gr.HTML(render_queue(service.list_jobs()))
+                    gr.HTML("<div class='section-heading'><div><h2>File d’attente audio</h2><p>Arrêter conserve les chapitres terminés et laisse démarrer le livre suivant. Utilisez Reprendre pour continuer.</p></div></div>")
+                    queue_html = gr.HTML(render_queue(service.list_jobs()), elem_id="audio-queue")
+                    queue_command = gr.Textbox(elem_id="queue-command", interactive=True, container=False)
                     with gr.Accordion("Options de narration et de destination", open=False, elem_classes="options-panel"):
                         with gr.Row(elem_classes="settings-row"):
                             provider = gr.Dropdown(
@@ -420,17 +440,12 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                             preview_button = gr.Button("▶ Écouter un extrait", min_width=180)
                         preview_audio = gr.Audio(label="Aperçu de la voix", interactive=False)
                     with gr.Group(elem_classes="panel manage-panel"):
-                        gr.HTML("<h3>Gérer un livre</h3><p>Choisissez un livre de la file pour le mettre en pause, le reprendre ou le télécharger.</p>")
+                        gr.HTML("<h3>Télécharger un livre</h3><p>Choisissez une conversion terminée pour télécharger son M4B.</p>")
                         selected_job = gr.Dropdown(
                             choices=selector_choices(service.list_jobs()), label="Livre sélectionné"
                         )
-                        with gr.Row(elem_classes="action-row"):
-                            pause_button = gr.Button("Mettre en pause")
-                            resume_button = gr.Button("Reprendre")
-                            retry_button = gr.Button("Réessayer")
-                            delete_button = gr.Button("Retirer")
                         duplicates_button = gr.Button(
-                            "Retirer les doublons en attente", elem_classes="dedupe-action"
+                            "Retirer les doublons sans progression", elem_classes="dedupe-action"
                         )
                         download = gr.File(label="Télécharger le M4B", interactive=False, visible=False)
 
@@ -511,25 +526,16 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
             [files, provider, model, voice, max_cost, destination, api_key],
             [notice, files, queue_html, selected_job, download],
         )
-        pause_button.click(
-            lambda job_id: act("pause", job_id), selected_job,
+        queue_command.input(
+            act, queue_command,
             [notice, queue_html, selected_job, download],
+            trigger_mode="multiple", concurrency_limit=1, show_progress="hidden",
         )
-        resume_button.click(
-            lambda job_id: act("resume", job_id), selected_job,
-            [notice, queue_html, selected_job, download],
-        )
-        retry_button.click(
-            lambda job_id: act("retry", job_id), selected_job,
-            [notice, queue_html, selected_job, download],
-        )
-        delete_button.click(
-            lambda job_id: act("delete", job_id), selected_job,
-            [notice, queue_html, selected_job, download],
-        )
+        selected_job.input(lambda job_id: _refresh(service, job_id)[2], selected_job, download)
         duplicates_button.click(
             remove_duplicates, selected_job,
             [notice, queue_html, selected_job, download],
+            js="""id => [window.confirm("Retirer tous les doublons en attente ou en pause sans chapitre terminé ? Les M4B exportés seront conservés.") ? id : null]""",
         )
         for choice in (preparation_action, translation_engine):
             choice.input(
@@ -569,7 +575,8 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
             preparation_selected, preparation_download,
         )
         timer = gr.Timer(2.0)
-        timer.tick(lambda job_id: _refresh(service, job_id), selected_job, [queue_html, selected_job, download])
+        timer.tick(lambda job_id: _refresh(service, job_id), selected_job,
+                   [queue_html, selected_job, download], show_progress="hidden")
         timer.tick(
             lambda job_id: refresh_preparations(job_id), preparation_selected,
             [preparation_queue, preparation_selected, preparation_download],

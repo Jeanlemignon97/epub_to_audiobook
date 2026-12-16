@@ -27,6 +27,21 @@ def estimated_conversion_minutes(job: BookJob) -> int:
     return total
 
 
+def _actions(job: BookJob) -> str:
+    controls = {
+        JobStatus.CONVERTING: [("pause", "Arrêter")],
+        JobStatus.PENDING: [("pause", "Mettre en pause")],
+        JobStatus.PAUSED: [("resume", "Reprendre")],
+        JobStatus.FAILED: [("retry", "Réessayer")],
+    }.get(job.status, [])
+    if job.status not in {JobStatus.CONVERTING, JobStatus.ANALYZING}:
+        controls.append(("delete", "Retirer"))
+    return "".join(
+        f'<button type="button" data-queue-action="{action}">{label}</button>'
+        for action, label in controls
+    )
+
+
 def render_queue(jobs: list[BookJob]) -> str:
     if not jobs:
         return f"""
@@ -37,7 +52,9 @@ def render_queue(jobs: list[BookJob]) -> str:
         </section>
         """
     cards = []
-    for job in jobs:
+    priority = {JobStatus.CONVERTING: 0, JobStatus.PENDING: 1, JobStatus.PAUSED: 2,
+                JobStatus.FAILED: 3, JobStatus.COMPLETED: 4}
+    for job in sorted(jobs, key=lambda item: priority.get(item.status, 1)):
         label, status_class = STATUS_LABELS[job.status]
         percent = max(0, min(100, round(job.progress * 100)))
         error = (
@@ -53,12 +70,13 @@ def render_queue(jobs: list[BookJob]) -> str:
         eta = estimated_conversion_minutes(job)
         cost = "Edge gratuit · 0 €" if job.provider == "edge" else f"≈ {_number(job.analysis.estimated_cost)} €"
         cards.append(f"""
-        <article class="job-card" data-status="{job.status.value}">
+        <article class="job-card" data-status="{job.status.value}" data-job-id="{escape(job.id)}">
           <div class="book-mark" aria-hidden="true">{BOOK_ICON}</div>
           <div class="job-identity">
             <h3>{escape(job.analysis.title)}</h3>
             <p>{escape(job.analysis.author)}</p>
             <p class="job-source">{escape(job.original_name)}</p>
+            <p class="job-source">Voix · {escape(job.voice)}</p>
           </div>
           <div class="job-progress">
             <div class="status-line">
@@ -75,6 +93,9 @@ def render_queue(jobs: list[BookJob]) -> str:
               <span>{eta_label} : ≈ {eta} min</span>
             </div>
             {error}
+            <div class="job-actions" role="group" aria-label="Actions pour {escape(job.analysis.title)}">
+              {_actions(job)}
+            </div>
           </div>
         </article>
         """)

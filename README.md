@@ -112,12 +112,22 @@ sans ponctuation une respiration courte.
 Le nombre de chapitres ou de fichiers intermédiaires ne change presque pas le
 coût : celui-ci dépend surtout de la quantité de texte et de l’audio généré.
 
-## Pause, erreur et reprise
+## Arrêter, reprendre ou retirer un livre
 
-- **Mettre en pause** arrête le livre actif et conserve les chapitres valides.
+- **Arrêter** interrompt le livre en cours et conserve les chapitres terminés.
+  La file passe au livre suivant. Le chapitre interrompu sera repris du début.
+- **Mettre en pause** empêche un livre en attente de démarrer.
 - **Reprendre** replace un livre en pause dans la file.
 - **Réessayer** relance un livre en erreur sans refaire les chapitres terminés.
+- **Retirer** supprime la fiche et les chapitres de travail après confirmation.
+  L’EPUB d’origine et le M4B exporté sont conservés. Arrêtez d’abord un livre actif.
 - Si FFmpeg échoue pendant le M4B, les MP3 restent disponibles.
+
+Un double clic ou un nouvel envoi du même EPUB, même renommé, réutilise la
+fiche existante si le moteur, le modèle, la voix et le dossier de destination
+sont identiques. Cette protection reste active après un redémarrage. Pour
+refaire volontairement une conversion identique, retirez sa fiche puis
+importez de nouveau le livre. Choisissez un autre dossier pour garder deux M4B.
 
 ## Tests développeur
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import hashlib
 import sqlite3
-from dataclasses import replace
 from pathlib import Path
 from threading import RLock
 
@@ -10,6 +10,14 @@ from audiobook_generator.queue.models import BookAnalysis, BookJob, JobStatus, u
 
 class InvalidTransition(ValueError):
     pass
+
+
+DUPLICATE_PAUSED = "Doublon en pause. Vous pouvez retirer cette copie de la file."
+
+
+def source_digest(path: Path) -> str:
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 ALLOWED_TRANSITIONS = {
@@ -30,6 +38,7 @@ class JobStore:
         self._connection = sqlite3.connect(self.path, check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         self._create_schema()
+        self._index_legacy_jobs()
         self._recover_interrupted_jobs()
 
     def _create_schema(self) -> None:
@@ -70,6 +79,40 @@ class JobStore:
                 self._connection.execute(
                     "ALTER TABLE jobs ADD COLUMN destination_dir TEXT NOT NULL DEFAULT ''"
                 )
+            if "source_sha256" not in columns:
+                self._connection.execute("ALTER TABLE jobs ADD COLUMN source_sha256 TEXT")
+            self._connection.execute("""
+                CREATE INDEX IF NOT EXISTS conversion_lookup
+                ON jobs(source_sha256, provider, model, voice, destination_dir)
+            """)
+
+    def _index_legacy_jobs(self) -> None:
+        # Older installations may already have multiple copies in the queue.
+        rows = self._connection.execute(
+            "SELECT id, source_path FROM jobs WHERE source_sha256 IS NULL"
+        ).fetchall()
+        hashes = []
+        for row in rows:
+            try:
+                hashes.append((source_digest(Path(row["source_path"])), row["id"]))
+            except OSError:
+                continue  # Never infer identity from a filename or title.
+        with self._connection:
+            self._connection.executemany(
+                "UPDATE jobs SET source_sha256 = ? WHERE id = ?", hashes
+            )
+            self._connection.execute("""
+                UPDATE jobs AS copy SET status = 'paused', error = ?, updated_at = ?
+                WHERE copy.status = 'pending' AND copy.completed_chapters = 0
+                  AND EXISTS (
+                    SELECT 1 FROM jobs AS original
+                    WHERE original.source_sha256 = copy.source_sha256
+                      AND original.provider = copy.provider AND original.model = copy.model
+                      AND original.voice = copy.voice AND original.destination_dir = copy.destination_dir
+                      AND (original.status IN ('completed', 'converting')
+                           OR (original.sequence < copy.sequence AND original.status IN ('paused','pending')))
+                  )
+            """, (DUPLICATE_PAUSED, utc_now()))
 
     def _recover_interrupted_jobs(self) -> None:
         with self._connection:
@@ -87,7 +130,18 @@ class JobStore:
                 ),
             )
 
-    def add(self, job: BookJob) -> BookJob:
+    def find_identical(self, digest, provider, model, voice, destination_dir) -> BookJob | None:
+        with self._lock:
+            row = self._connection.execute("""
+                SELECT * FROM jobs WHERE source_sha256 = ? AND provider = ?
+                  AND model = ? AND voice = ? AND destination_dir = ?
+                ORDER BY (error = ?), CASE status WHEN 'converting' THEN 0 WHEN 'completed' THEN 1
+                    WHEN 'pending' THEN 2 WHEN 'failed' THEN 4 ELSE 3 END,
+                    completed_chapters DESC, sequence LIMIT 1
+            """, (digest, provider, model, voice, destination_dir, DUPLICATE_PAUSED)).fetchone()
+        return self._row_to_job(row) if row else None
+
+    def add(self, job: BookJob, *, source_sha256: str | None = None) -> BookJob:
         values = (
             job.id, job.source_path, job.output_dir, job.original_name,
             job.provider, job.model, job.voice, job.destination_dir, job.analysis.title,
@@ -95,9 +149,17 @@ class JobStore:
             job.analysis.total_characters, job.analysis.estimated_hours,
             job.analysis.estimated_cost, job.status.value, job.progress,
             job.completed_chapters, job.error, job.final_path, job.max_cost,
-            job.created_at, job.updated_at,
+            job.created_at, job.updated_at, source_sha256,
         )
         with self._lock, self._connection:
+            if source_sha256:
+                # Reserve the write lock before checking, including across connections.
+                self._connection.execute("BEGIN IMMEDIATE")
+                existing = self.find_identical(
+                    source_sha256, job.provider, job.model, job.voice, job.destination_dir
+                )
+                if existing:
+                    return existing
             self._connection.execute(
                 """
                 INSERT INTO jobs (
@@ -105,8 +167,8 @@ class JobStore:
                     voice, destination_dir, title, author, chapter_count, total_characters,
                     estimated_hours, estimated_cost, status, progress,
                     completed_chapters, error, final_path, max_cost, created_at,
-                    updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    updated_at, source_sha256
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 values,
             )
@@ -157,13 +219,23 @@ class JobStore:
         return self._row_to_job(row) if row else None
 
     def transition(self, job_id: str, status: JobStatus, error: str = "", **changes) -> BookJob:
-        current = self.get(job_id)
-        if status not in ALLOWED_TRANSITIONS[current.status]:
-            raise InvalidTransition(f"{current.status.value} -> {status.value}")
-        return self.update(job_id, status=status, error=error, **changes)
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            current = self.get(job_id)
+            if status not in ALLOWED_TRANSITIONS[current.status]:
+                raise InvalidTransition(f"{current.status.value} -> {status.value}")
+            if status is JobStatus.PENDING:
+                digest = self._connection.execute(
+                    "SELECT source_sha256 FROM jobs WHERE id = ?", (job_id,)
+                ).fetchone()[0]
+                existing = self.find_identical(
+                    digest, current.provider, current.model, current.voice, current.destination_dir
+                )
+                if existing and existing.id != job_id:
+                    raise InvalidTransition("Cette conversion existe déjà. Utilisez la fiche d’origine.")
+            return self.update(job_id, status=status, error=error, **changes)
 
     def update(self, job_id: str, **changes) -> BookJob:
-        current = self.get(job_id)
         if "status" in changes and isinstance(changes["status"], JobStatus):
             changes["status"] = changes["status"].value
         allowed = {
@@ -180,14 +252,24 @@ class JobStore:
             self._connection.execute(
                 f"UPDATE jobs SET {assignments} WHERE id = ?", values
             )
-        return self.get(job_id)
+            return self.get(job_id)
 
-    def delete(self, job_id: str) -> None:
-        current = self.get(job_id)
-        if current.status is JobStatus.CONVERTING:
-            raise InvalidTransition("Impossible de supprimer une conversion en cours")
+    def delete(self, job_id: str, *, only_unstarted: bool = False) -> BookJob | None:
         with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                current = self.get(job_id)
+            except KeyError:
+                return None
+            if only_unstarted and (
+                current.status not in {JobStatus.PENDING, JobStatus.PAUSED}
+                or current.completed_chapters or current.final_path
+            ):
+                return None
+            if current.status is JobStatus.CONVERTING:
+                raise InvalidTransition("Arrêtez la conversion avant de retirer ce livre.")
             self._connection.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+            return current
 
     def close(self) -> None:
         with self._lock:
