@@ -7,11 +7,26 @@ export type State = Schema["State"];
 export type Prefs = Schema["Preferences"];
 export const base = "/api/v1";
 const env = import.meta.env;
+// This opt-in uses hosted Auth with the loopback API and simulated payments.
+// Production builds always require the beta's Turnstile configuration.
+export const authTrial =
+  env.DEV &&
+  env.VITE_LOCAL_AUTH === "true" &&
+  ["localhost", "127.0.0.1"].includes(location.hostname);
 export const local =
-  env.VITE_LOCAL === "true" || (env.DEV && !env.VITE_SUPABASE_URL);
-export const captchaKey = env.VITE_TURNSTILE_SITE_KEY;
+  env.VITE_LOCAL === "true" ||
+  (env.DEV && env.VITE_LOCAL_AUTH !== "true" && !env.VITE_SUPABASE_URL);
+export const captchaKey = authTrial ? "" : env.VITE_TURNSTILE_SITE_KEY;
+export const loginReturn =
+  authTrial &&
+  (new URLSearchParams(location.search).has("code") ||
+    new URLSearchParams(location.search).has("error") ||
+    new URLSearchParams(location.hash.slice(1)).has("error"));
 export const auth =
-  !local && env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY && captchaKey
+  !local &&
+  env.VITE_SUPABASE_URL &&
+  env.VITE_SUPABASE_ANON_KEY &&
+  (captchaKey || authTrial)
     ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY, {
         auth: { flowType: "pkce" },
       })

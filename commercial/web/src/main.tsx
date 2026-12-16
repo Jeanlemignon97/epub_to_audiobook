@@ -9,8 +9,10 @@ import {
 } from "lucide-react";
 import {
   auth,
+  authTrial,
   base,
   local,
+  loginReturn,
   request,
   message,
   type Account,
@@ -166,9 +168,11 @@ function Workspace({ logout }: { logout: () => void }) {
       </header>
       <main className="shell flow">
         <div className="testmode">
-          {account.local
-            ? "Version personnelle · Paiements simulés"
-            : "Bêta privée · Paiements de test"}
+          {authTrial
+            ? "Bibliothèque locale · Paiements simulés"
+            : account.local
+              ? "Version personnelle · Paiements simulés"
+              : "Bêta privée · Paiements de test"}
         </div>
         {error && (
           <div className="actions">
@@ -224,6 +228,7 @@ function cleanMedia() {
 }
 
 function App() {
+  const [linkFailed, setLinkFailed] = useState(false);
   const [uid, identify] = useState<string | null | undefined>(
     local ? "local" : auth ? undefined : null,
   );
@@ -235,12 +240,20 @@ function App() {
     const handler = auth.auth.onAuthStateChange((event, session) => {
       const seq = ++version;
       clearInterval(renew);
+      if (event === "INITIAL_SESSION" && loginReturn) {
+        history.replaceState(null, "", location.pathname);
+        setLinkFailed(!session);
+      }
       if (!session) {
         identify(null);
+        fail("");
         if (event === "SIGNED_OUT") localStorage.setItem(pendingLogout, "1");
         setTimeout(cleanMedia, 0);
         return;
       }
+      const owner = session.user.id;
+      setLinkFailed(false);
+      identify((previous) => (previous === owner ? previous : undefined));
       function open() {
         void navigator.locks
           .request(mediaLock, async () => {
@@ -248,7 +261,7 @@ function App() {
             await request("/session", "POST");
             if (seq === version) {
               localStorage.removeItem(pendingLogout);
-              identify(session!.user.id);
+              identify(owner);
               fail("");
             }
           })
@@ -288,7 +301,11 @@ function App() {
       </main>
     );
   if (uid === undefined) return <main className="shell">Connexion…</main>;
-  return uid ? <Workspace key={uid} logout={logout} /> : <Login />;
+  return uid ? (
+    <Workspace key={uid} logout={logout} />
+  ) : (
+    <Login linkFailed={linkFailed} />
+  );
 }
 createRoot(document.getElementById("root")!).render(<App />);
 if (import.meta.env.PROD && "serviceWorker" in navigator)

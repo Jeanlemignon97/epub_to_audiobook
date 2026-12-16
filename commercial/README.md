@@ -22,6 +22,24 @@ Le lancement personnel avec `./commercial/dev` propose **Henri (Microsoft Edge)*
 
 Les voix système restent disponibles hors ligne. Pour désactiver entièrement Edge, lancez `PERSONAL_EDGE=0 ./commercial/dev`. Le mode local fonctionne sans authentification. Ne publiez pas ces ports et ne les ouvrez pas à votre réseau. La base SQLite se trouve dans `commercial/data/library.db`, les textes, couvertures et MP3 privés dans `commercial/data/objects/`. La version commerciale lit les MP3 par chapitre. Continuez à utiliser le convertisseur personnel pour exporter un M4B vers Apple Books. La copie de l’EPUB importé n’est pas conservée. Le lecteur nécessite une connexion au serveur, même une fois installé.
 
+## Connexion Supabase sur le Mac
+
+Lancez `./commercial/dev --auth`, ouvrez [Liséo dans votre navigateur](http://localhost:3000/) et demandez un lien avec l’adresse de votre compte Supabase. Ouvrez le dernier lien reçu **dans le même profil du même navigateur sur ce Mac**. Le premier accès crée votre bibliothèque. Utilisez **Compte → Me déconnecter** pour changer de lecteur.
+
+Le projet de test utilise les [e-mails par défaut de Supabase](https://supabase.com/docs/guides/auth/auth-smtp), réservés aux membres du projet. Ne donnez pas de rôle Supabase aux futurs lecteurs pour contourner cette limite. Configurez un expéditeur dédié avant d’inviter le public.
+
+Pour préparer une autre machine, créez un fichier privé `commercial/.env.auth` (permissions `600`, ignoré par Git) avec les trois variables ci-dessous. Remplacez les exemples par l’URL du projet, sa clé **publique** et une valeur aléatoire produite par `openssl rand -hex 32`. N’utilisez jamais de clé serveur dans le navigateur.
+
+```dotenv
+SUPABASE_URL=https://identifiant-du-projet.supabase.co
+SUPABASE_ANON_KEY=sb_publishable_remplacer
+SESSION_SECRET=remplacer
+```
+
+Dans Supabase Auth, vérifiez l’URL du site `http://localhost:3000`, la connexion par e-mail avec confirmation et les modèles d’origine par lien. Ce mode utilise le flux PKCE. L’API sur le port 8790 vérifie l’identité auprès de Supabase. Livres, audio, crédits simulés et préférences restent sous `commercial/data/auth/`, séparés par projet et par identifiant de lecteur. Ce pilote local désactive Edge, les moteurs payants et l’administration. Il ne transfère aucun livre des autres versions.
+
+La bêta hébergée conserve les invitations par identifiant, les codes par e-mail et Turnstile. Le mode d’essai par lien est limité au serveur de développement sur la boucle locale.
+
 ## Tester Google WaveNet G
 
 Suivez le [guide de connexion et d’essai](VOICES.md#essayer-wavenet-g-sur-un-epub-depuis-le-mac). La commande `./commercial/dev --check-wavenet ID_PROJET` vérifie la voix sans transmettre de texte. La commande `./commercial/dev --wavenet ID_PROJET` lance une bibliothèque distincte sur [le port 5174](http://127.0.0.1:5174/). Google peut facturer les extraits et les chapitres générés.

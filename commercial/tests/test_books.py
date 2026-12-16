@@ -190,6 +190,71 @@ def test_azure_pack_gates_generation_but_never_replay(client, monkeypatch):
     assert available(client) == 399_500
 
 
+def test_supabase_pilot_isolates_accounts_and_media(client, monkeypatch):
+    monkeypatch.setenv("LISEO_SUPABASE_AUTH", "1")
+    monkeypatch.setenv("SESSION_SECRET", "s" * 32)
+    identities = {name: (str(uuid4()), name + "@example.test") for name in ("alice", "bob")}
+    monkeypatch.setattr(auth, "verify", identities.get)
+    c = client
+    assert c.get(LIB).status_code == 401
+    for name in ("alice", "bob"):
+        c.headers["Authorization"] = "Bearer " + name
+        for _ in range(2):
+            res = c.post(API + "/session")
+            assert res.status_code == 204
+            assert "HttpOnly" in res.headers["set-cookie"]
+        account = c.get(API + "/account").json()
+        assert account["available"] == 400_000 and account["local"]
+        assert account["email"] == identities[name][1] and not account["admin"]
+        assert c.get(API + "/admin").status_code == 403
+        assert c.get(LIB).json() == []
+        if name == "alice":
+            book = upload(c)
+            assert c.post(book + "/convert", json=ORDER).is_success
+            assert composition.worker().run()
+        else:
+            assert c.get(book + "/chapters/0/text").status_code == 404
+            assert c.delete(book).status_code == 404
+        del c.headers["Authorization"]
+        assert c.get(LIB).status_code == 401
+        for path in ("/cover", "/chapters/0/audio"):
+            assert c.get(book + path).status_code == (200 if name == "alice" else 404)
+        assert c.delete(API + "/session").is_success
+        assert c.get(book + "/cover").status_code == 401
+    c.headers["Authorization"] = "Bearer alice"
+    assert available(c) == 399_497
+    assert c.get(LIB).json()[0]["id"] == book.split("/")[-1]
+
+
+def test_auth_trial_fails_closed(monkeypatch):
+    monkeypatch.setenv("LISEO_SUPABASE_AUTH", "1")
+    monkeypatch.setenv("SUPABASE_URL", "http://outside.example")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "public")
+    monkeypatch.setenv("SESSION_SECRET", "x" * 32)
+    with pytest.raises(RuntimeError, match="SUPABASE_URL"):
+        auth.check_config()
+    monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
+    auth.check_config()
+    monkeypatch.setattr(auth, "MODE", "cloud")
+    with pytest.raises(RuntimeError, match="SUPABASE_URL"):
+        auth.check_config()
+
+
+@pytest.mark.parametrize("data", [
+    {"email_confirmed_at": None}, {"is_anonymous": True}, {"email": ""},
+])
+def test_unverified_supabase_account_is_rejected(client, monkeypatch, data):
+    monkeypatch.setenv("LISEO_SUPABASE_AUTH", "1")
+    monkeypatch.setenv("SUPABASE_URL", "https://project.example")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "public")
+    user = dict(id=str(uuid4()), email="unverified@example.test", email_confirmed_at="2026-01-01")
+    monkeypatch.setattr(httpx, "get", lambda url, **_: httpx.Response(
+        200, request=httpx.Request("GET", url), json={**user, **data}))
+    assert client.get(LIB, headers={"Authorization": "Bearer token"}).status_code == 401
+    with db.SessionLocal() as s:
+        assert s.get(db.Account, user["id"]) is None
+
+
 def test_remote_session(client, monkeypatch):
     c = client
     book = upload(c)

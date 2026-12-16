@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   active,
+  local,
   euros,
   message,
   number,
@@ -147,7 +148,7 @@ export function Plan({
             </section>
           )}
           <p>{a.email}</p>
-          {!a.local && (
+          {!local && (
             <Button variant="quiet" onClick={logout}>
               Me déconnecter
             </Button>

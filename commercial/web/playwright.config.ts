@@ -37,6 +37,16 @@ export default defineConfig({
       },
       url: "http://127.0.0.1:5183",
     },
+    {
+      command: "npm run dev -- --port 5184 --strictPort",
+      env: {
+        VITE_LOCAL: "false",
+        VITE_LOCAL_AUTH: "true",
+        VITE_SUPABASE_URL: "https://demo.supabase.co",
+        VITE_SUPABASE_ANON_KEY: "test",
+      },
+      url: "http://127.0.0.1:5184",
+    },
   ],
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },

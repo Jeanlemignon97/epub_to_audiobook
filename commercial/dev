@@ -2,12 +2,32 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 unset DATABASE_URL DATA_DIR LISEO_WAVENET_PROJECT
-export MODE=local
+export MODE=local LISEO_SUPABASE_AUTH=0 VITE_LOCAL=true VITE_LOCAL_AUTH=false
 api=8787
 web=5173
-if [ "$#" -ne 0 ]; then
+host=127.0.0.1
+if [ "$#" -eq 1 ] && [ "$1" = --auth ]; then
+  if [ ! -f .env.auth ]; then
+    echo "Fichier commercial/.env.auth manquant. Voir README.md, section Connexion Supabase." >&2
+    exit 2
+  fi
+  # Keep the pilot separate from existing personal and paid libraries.
+  umask 077
+  source .env.auth
+  if [[ ! "$SUPABASE_ANON_KEY" =~ ^sb_publishable_[a-zA-Z0-9_-]+$ ]]; then
+    echo "Utilisez uniquement une clé publique sb_publishable_ pour cet essai." >&2
+    exit 2
+  fi
+  export SUPABASE_URL SUPABASE_ANON_KEY SESSION_SECRET
+  export LISEO_SUPABASE_AUTH=1 PERSONAL_EDGE=0 VITE_LOCAL=false VITE_LOCAL_AUTH=true
+  export VITE_SUPABASE_URL="$SUPABASE_URL" VITE_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+  export DATA_DIR="$PWD/data/auth/$(printf '%s' "$SUPABASE_URL" | openssl dgst -sha256 -r | cut -c1-16)"
+  api=8790
+  web=3000
+  host=localhost
+elif [ "$#" -ne 0 ]; then
   if [ "$#" -ne 2 ] || [[ "$1" != --wavenet && "$1" != --check-wavenet ]]; then
-    echo "Usage: ./dev [--wavenet ID_PROJET | --check-wavenet ID_PROJET]" >&2
+    echo "Usage: ./dev [--auth | --wavenet ID_PROJET | --check-wavenet ID_PROJET]" >&2
     exit 2
   fi
   export LISEO_WAVENET_PROJECT="$2" PERSONAL_EDGE=0
@@ -23,7 +43,7 @@ if [ ! -x .venv/bin/python ]; then python3.11 -m venv .venv; fi
 if ! .venv/bin/python -c 'from app.main import app' >/dev/null 2>&1; then
   .venv/bin/python -m pip install -r requirements.txt
 fi
-if [ "$#" -gt 0 ]; then
+if [ -n "${LISEO_WAVENET_PROJECT:-}" ]; then
   .venv/bin/python -m app.adapters.google_speech
   if [ "$1" = --check-wavenet ]; then exit 0; fi
   export DATA_DIR="$PWD/data/wavenet/$LISEO_WAVENET_PROJECT"
@@ -44,4 +64,5 @@ for i in {1..60}; do
   sleep .5
 done
 cd web
-VITE_LOCAL=true LOCAL_API=http://127.0.0.1:$api npm run dev -- --port "$web" --strictPort
+unset SESSION_SECRET
+LOCAL_API=http://127.0.0.1:$api ./node_modules/.bin/vite --host "$host" --port "$web" --strictPort

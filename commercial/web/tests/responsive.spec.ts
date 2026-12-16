@@ -221,7 +221,7 @@ async function check(page: Page, width: number, height: number, scale: number) {
       )
         errors.push("target " + el.outerHTML.slice(0, 100));
     }
-    const split = document.querySelector(".split");
+    const split = document.querySelector(".split, .login");
     if (
       split &&
       getComputedStyle(split).gridTemplateColumns.split(" ").length > 1 !==
@@ -301,6 +301,78 @@ for (const scale of [1, 1.3])
       await expect(action).toBeInViewport({ ratio: 1 });
     }
   });
+for (const scale of [1, 1.3])
+  test(
+    "Lien Supabase, saisie, attente et erreurs " + scale,
+    async ({ page }) => {
+      let status = 429;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const calls: unknown[] = [];
+      await page.route(
+        "https://demo.supabase.co/auth/v1/otp**",
+        async (route) => {
+          const request = route.request();
+          const headers = {
+            "access-control-allow-origin": "*",
+            "access-control-allow-methods": "POST, OPTIONS",
+            "access-control-allow-headers":
+              request.headers()["access-control-request-headers"] || "*",
+          };
+          if (request.method() === "OPTIONS")
+            return route.fulfill({ status: 204, headers });
+          calls.push(request.postDataJSON());
+          await gate;
+          return route.fulfill({
+            status,
+            headers,
+            json: status === 429 ? { message: "rate limited" } : {},
+          });
+        },
+      );
+      await page.goto("http://127.0.0.1:5184/?code=expired");
+      const input = page.getByLabel("Adresse e-mail");
+      const action = page.getByRole("button", {
+        name: "Recevoir un lien de connexion",
+      });
+      await expect(page.getByRole("alert")).toContainText("expiré");
+      await expect(page).toHaveURL("http://127.0.0.1:5184/");
+      await expect(page.getByText("Continuer avec Google")).toHaveCount(0);
+      for (const [w, h] of sizes) {
+        await check(page, w, h, scale);
+        await input.fill("invalide");
+        await check(page, w, Math.max(260, h - 280), scale);
+        await action.click();
+        await expect(input).toBeFocused();
+        await expect(input).toBeInViewport();
+      }
+      await input.fill(account.email);
+      await action.click();
+      await page
+        .locator("form")
+        .evaluate((form: HTMLFormElement) => form.requestSubmit());
+      await expect(
+        page.getByRole("button", { name: "Connexion en cours…" }),
+      ).toBeDisabled();
+      await check(page, 320, 320, scale);
+      release();
+      await expect(page.getByRole("alert")).toContainText("Trop de demandes");
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({
+        create_user: true,
+        email: account.email,
+        code_challenge_method: "s256",
+      });
+      status = 200;
+      await action.click();
+      await expect(page.getByRole("status")).toContainText("dernier lien");
+      await expect(input).not.toBeEditable();
+      for (const [w, h] of sizes) await check(page, w, h, scale);
+      await page.getByRole("button", { name: /Changer d’adresse/ }).click();
+      await expect(input).toBeEditable();
+    },
+  );
+
 for (const scale of [1, 1.3])
   test("Essentiel, pack Azure et expiration " + scale, async ({ page }) => {
     test.setTimeout(120000);
