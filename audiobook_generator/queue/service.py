@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import os
 import shutil
 import uuid
@@ -10,7 +9,7 @@ from audiobook_generator.queue.analyzer import analyze_epub
 from audiobook_generator.queue.models import BookJob, JobStatus
 from audiobook_generator.queue.naming import safe_book_name
 from audiobook_generator.queue.runner import QueueRunner
-from audiobook_generator.queue.store import JobStore
+from audiobook_generator.queue.store import JobStore, source_digest
 
 
 class QueueService:
@@ -32,6 +31,8 @@ class QueueService:
         voice: str,
         max_cost: float | None = None,
         destination_dir: str | Path = "",
+        *,
+        reused: list[BookJob] | None = None,
     ) -> list[BookJob]:
         files = list(files or [])
         if len(files) > self.MAX_FILES_PER_IMPORT:
@@ -43,9 +44,16 @@ class QueueService:
         )
         if destination:
             Path(destination).mkdir(parents=True, exist_ok=True)
-        jobs = []
+        jobs = {}
         for uploaded in files:
             source = Path(uploaded if isinstance(uploaded, (str, os.PathLike)) else uploaded.name)
+            digest = source_digest(source)
+            existing = self.store.find_identical(digest, provider, model, voice, destination)
+            if existing:
+                jobs[existing.id] = existing
+                if reused is not None:
+                    reused.append(existing)
+                continue
             job_id = str(uuid.uuid4())
             analysis = analyze_epub(source, provider, model)
             job_dir = self.jobs_dir / f"{safe_book_name(analysis.title)}-{job_id[:8]}"
@@ -53,6 +61,8 @@ class QueueService:
             private_source = job_dir / "source.epub"
             try:
                 shutil.copy2(source, private_source)
+                if source_digest(private_source) != digest:
+                    raise ValueError("Le fichier a changé pendant l’import. Sélectionnez-le de nouveau.")
                 job = BookJob(
                     id=job_id, source_path=str(private_source),
                     output_dir=str(job_dir / "chapters"), original_name=source.name,
@@ -60,12 +70,16 @@ class QueueService:
                     analysis=analysis, max_cost=max_cost,
                     destination_dir=destination,
                 )
-                self.store.add(job)
-                jobs.append(job)
+                saved = self.store.add(job, source_sha256=digest)
             except Exception:
                 shutil.rmtree(job_dir, ignore_errors=True)
                 raise
-        return jobs
+            if saved.id != job_id:
+                shutil.rmtree(job_dir, ignore_errors=True)
+                if reused is not None:
+                    reused.append(saved)
+            jobs[saved.id] = saved
+        return list(jobs.values())
 
     def set_openai_api_key(self, api_key: str) -> None:
         key = (api_key or "").strip()
@@ -95,10 +109,26 @@ class QueueService:
         self.runner.retry(job_id)
         self.runner.start()
 
-    def delete(self, job_id: str) -> None:
-        job = self.store.get(job_id)
-        self.store.delete(job_id)
-        shutil.rmtree(Path(job.output_dir).parent, ignore_errors=True)
+    def delete(self, job_id: str, *, only_unstarted: bool = False) -> bool:
+        job = self.store.delete(job_id, only_unstarted=only_unstarted)
+        if job:
+            self._remove_work_files(job)
+        return job is not None
+
+    def _remove_work_files(self, job: BookJob) -> None:
+        directory = Path(job.output_dir).parent.resolve()
+        if directory.parent != self.jobs_dir or Path(job.source_path) != directory / "source.epub":
+            return
+        # A legacy M4B may live inside the job directory itself.
+        if job.final_path and Path(job.final_path).resolve().is_relative_to(directory):
+            return
+        if (directory / "chapters").is_dir():
+            shutil.rmtree(directory / "chapters", ignore_errors=True)
+        try:
+            (directory / "source.epub").unlink(missing_ok=True)
+            directory.rmdir()  # Leave unrelated files and older exports untouched.
+        except OSError:
+            pass
 
     def remove_duplicates(self) -> int:
         groups: dict[tuple[str, str, str, str, str], list[BookJob]] = {}
@@ -106,9 +136,8 @@ class QueueService:
             if job.status is JobStatus.FAILED:
                 continue
             try:
-                with Path(job.source_path).open("rb") as source:
-                    digest = hashlib.file_digest(source, "sha256").hexdigest()
-            except FileNotFoundError:
+                digest = source_digest(Path(job.source_path))
+            except OSError:
                 continue
             key = (digest, job.provider, job.model, job.voice, job.destination_dir)
             groups.setdefault(key, []).append(job)
@@ -122,9 +151,7 @@ class QueueService:
             for job in jobs:
                 if job.id == keeper.id:
                     continue
-                current = self.store.get(job.id)
-                if current.status in {JobStatus.PENDING, JobStatus.PAUSED} and not current.completed_chapters:
-                    self.delete(job.id)
+                if self.delete(job.id, only_unstarted=True):
                     removed += 1
         return removed
 

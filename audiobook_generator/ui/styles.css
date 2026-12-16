@@ -165,7 +165,35 @@
   border-radius: 18px;
 }
 
-.queue-list { display: grid; gap: 12px; margin-block: 12px; }
+#queue-command { display: none !important; }
+.queue-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-block: 12px; }
+.job-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+.job-actions button {
+  min-width: 48px;
+  min-height: 48px;
+  max-width: 100%;
+  padding: 10px 16px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  color: var(--amber-strong);
+  background: var(--surface-soft);
+  font-size: 1rem;
+  line-height: 1.4;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.job-actions button[data-queue-action="delete"] { color: var(--danger); }
+.job-actions button:hover { background: var(--surface); }
+.job-actions button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+.status-line, .job-metrics, .dedupe-action { overflow-wrap: anywhere; }
+.dedupe-action { white-space: normal !important; min-height: 48px; height: auto !important; }
 .job-card {
   display: grid;
   grid-template-columns: 56px minmax(190px, .8fr) minmax(280px, 1.4fr);

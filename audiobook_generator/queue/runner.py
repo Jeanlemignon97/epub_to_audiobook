@@ -106,22 +106,28 @@ class QueueRunner:
         job = self.store.next_pending()
         if job is None:
             return False
-        if job.max_cost is not None and job.analysis.estimated_cost > job.max_cost:
-            self.store.transition(
-                job.id, JobStatus.FAILED,
-                error=(f"Le coût estimé ({job.analysis.estimated_cost:.2f} €) dépasse "
-                       f"le plafond ({job.max_cost:.2f} €)."),
-            )
-            return True
+        with self._lock:
+            if self._current_job_id or self._stop_event.is_set():
+                return False
+            try:
+                self.store.transition(job.id, JobStatus.CONVERTING)
+            except (KeyError, InvalidTransition):
+                # The user removed or paused this book after next_pending().
+                return True
+            self._current_job_id = job.id
         try:
+            if job.max_cost is not None and job.analysis.estimated_cost > job.max_cost:
+                raise ValueError(f"Le coût estimé ({job.analysis.estimated_cost:.2f} €) dépasse "
+                                 f"le plafond ({job.max_cost:.2f} €).")
             self._validate_credentials(job)
-            self.store.transition(job.id, JobStatus.CONVERTING, error="")
             Path(job.output_dir).mkdir(parents=True, exist_ok=True)
             kwargs = {"env": self.environ}
             if os.name != "nt":
                 kwargs["start_new_session"] = True
             with self._lock:
-                self._current_job_id = job.id
+                if job.id in self._pause_requested or self._stop_event.is_set():
+                    self.store.transition(job.id, JobStatus.PAUSED)
+                    return True
                 self._process = self.process_factory(self._command(job), **kwargs)
             while self._process.poll() is None:
                 self._update_progress(job)
@@ -131,9 +137,7 @@ class QueueRunner:
             return_code = self._process.wait()
             self._update_progress(job)
             if job.id in self._pause_requested or self._stop_event.is_set():
-                self._pause_requested.discard(job.id)
-                if self.store.get(job.id).status is JobStatus.CONVERTING:
-                    self.store.transition(job.id, JobStatus.PAUSED, error="Conversion mise en pause.")
+                self.store.transition(job.id, JobStatus.PAUSED)
                 return True
             if return_code != 0:
                 raise RuntimeError(f"Le moteur audio s’est arrêté avec le code {return_code}.")
@@ -151,13 +155,10 @@ class QueueRunner:
                 completed_chapters=len(tracks), final_path=str(final_path), error="",
             )
         except Exception as exc:
-            current = self.store.get(job.id)
-            if current.status is JobStatus.CONVERTING:
-                self.store.transition(job.id, JobStatus.FAILED, error=str(exc))
-            elif current.status is JobStatus.PENDING:
-                self.store.transition(job.id, JobStatus.FAILED, error=str(exc))
+            self.store.transition(job.id, JobStatus.FAILED, error=str(exc))
         finally:
             with self._lock:
+                self._pause_requested.discard(job.id)
                 self._process = None
                 self._current_job_id = None
         return True
@@ -176,17 +177,25 @@ class QueueRunner:
             pass
 
     def pause(self, job_id: str) -> None:
-        job = self.store.get(job_id)
-        if job.status is JobStatus.PENDING:
-            self.store.transition(job_id, JobStatus.PAUSED, error="Conversion mise en pause.")
-            return
-        if job.status is not JobStatus.CONVERTING:
-            raise InvalidTransition(f"Impossible de mettre en pause un travail {job.status.value}")
-        self._pause_requested.add(job_id)
-        self._terminate_current()
+        with self._lock:
+            job = self.store.get(job_id)
+            if job.status is JobStatus.PAUSED or job_id in self._pause_requested:
+                return
+            if job.status is JobStatus.PENDING:
+                self.store.transition(job_id, JobStatus.PAUSED)
+                return
+            if job.status is not JobStatus.CONVERTING or self._current_job_id != job_id:
+                raise InvalidTransition("Cette conversion n’est plus en cours.")
+            if self._process is not None and self._process.poll() is not None:
+                raise InvalidTransition("L’assemblage du M4B se termine. Patientez quelques instants.")
+            self._pause_requested.add(job_id)
+            self._terminate_current()
 
     def retry(self, job_id: str) -> None:
-        self.store.transition(job_id, JobStatus.PENDING, error="")
+        with self._lock:
+            if self.store.get(job_id).status in {JobStatus.PENDING, JobStatus.CONVERTING}:
+                return
+            self.store.transition(job_id, JobStatus.PENDING, error="")
         self.start()
 
     def stop(self) -> None:
