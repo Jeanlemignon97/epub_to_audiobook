@@ -5,7 +5,6 @@ from html import escape
 from audiobook_generator.queue.models import BookJob, JobStatus
 from audiobook_generator.ui.icons import BOOK_ICON
 
-
 STATUS_LABELS = {
     JobStatus.ANALYZING: ("Analyse", "status-info"),
     JobStatus.PENDING: ("En attente", "status-waiting"),
@@ -52,6 +51,7 @@ def render_queue(jobs: list[BookJob]) -> str:
             else "Conversion estimée"
         )
         eta = estimated_conversion_minutes(job)
+        cost = "Edge gratuit · 0 €" if job.provider == "edge" else f"≈ {_number(job.analysis.estimated_cost)} €"
         cards.append(f"""
         <article class="job-card" data-status="{job.status.value}">
           <div class="book-mark" aria-hidden="true">{BOOK_ICON}</div>
@@ -71,7 +71,7 @@ def render_queue(jobs: list[BookJob]) -> str:
             <div class="job-metrics">
               <span>{job.completed_chapters} / {job.analysis.chapter_count} chapitres</span>
               <span>≈ {_number(job.analysis.estimated_hours)} h</span>
-              <span>≈ {_number(job.analysis.estimated_cost)} €</span>
+              <span>{cost}</span>
               <span>{eta_label} : ≈ {eta} min</span>
             </div>
             {error}

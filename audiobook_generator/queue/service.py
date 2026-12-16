@@ -75,6 +75,9 @@ class QueueService:
             self.runner.environ = {}
         self.runner.environ["OPENAI_API_KEY"] = key
 
+    def has_openai_api_key(self) -> bool:
+        return bool(getattr(self.runner, "environ", {}).get("OPENAI_API_KEY", "").strip())
+
     def list_jobs(self):
         return self.store.list_jobs()
 
