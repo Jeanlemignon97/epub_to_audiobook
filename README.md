@@ -62,10 +62,10 @@ Prérequis : Docker Desktop ou Docker Engine avec Compose.
    cp .env.example .env
    ```
 
-2. Pour la voix la plus naturelle, ouvrez `.env` et renseignez
-   `OPENAI_API_KEY`. La clé reste sur votre machine et n’est jamais enregistrée
-   dans la base de données. Vous pouvez aussi choisir **Edge (gratuit)** dans
-   l’interface sans ajouter de clé.
+2. **Edge (gratuit)** et **Henri** en français sont sélectionnés par défaut.
+   Aucune clé n’est nécessaire. La synthèse envoie le texte à Microsoft.
+   Pour utiliser **OpenAI (payant)**, choisissez ce moteur dans les options
+   de narration et renseignez `OPENAI_API_KEY` dans `.env`.
 
    Vous pouvez aussi coller la clé dans le champ masqué de l’interface : elle
    reste uniquement en mémoire jusqu’au redémarrage et n’est pas enregistrée.

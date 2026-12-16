@@ -11,11 +11,13 @@ from audiobook_generator.config.ui_config import UiConfig
 from audiobook_generator.preparation.local_translate import OllamaTranslator
 from audiobook_generator.preparation.service import PreparationService
 from audiobook_generator.queue.service import QueueService
-from audiobook_generator.ui.preparation_view import preparation_choices, render_preparations
 from audiobook_generator.ui.icons import BOOK_ICON
+from audiobook_generator.ui.preparation_view import (
+    preparation_choices,
+    render_preparations,
+)
 from audiobook_generator.ui.queue_view import render_queue, selector_choices
-from audiobook_generator.ui.voice_preview import VoicePreview
-
+from audiobook_generator.ui.voice_preview import MissingProviderKey, VoicePreview
 
 OPENAI_VOICES = [
     ("Alloy — chaleureuse et équilibrée", "alloy"),
@@ -30,14 +32,18 @@ OPENAI_VOICES = [
     ("Sage", "sage"), ("Verse", "verse"),
 ]
 EDGE_VOICES = [
-    ("Guy — anglais US, agréable", "en-US-GuyNeural"),
     ("Henri — français France", "fr-FR-HenriNeural"),
     ("Denise — français France", "fr-FR-DeniseNeural"),
     ("Sylvie — français Canada", "fr-CA-SylvieNeural"),
     ("Antoine — français Canada", "fr-CA-AntoineNeural"),
+    ("Guy — anglais US, agréable", "en-US-GuyNeural"),
     ("Jenny — anglais US", "en-US-JennyNeural"),
     ("Aria — anglais US", "en-US-AriaNeural"),
 ]
+OPENAI_KEY_HINT = (
+    "OpenAI est payant et nécessite une clé API. "
+    "Choisissez Edge (gratuit) pour convertir sans clé."
+)
 
 
 def _refresh(service: QueueService, selected_id=None):
@@ -54,9 +60,18 @@ def _refresh(service: QueueService, selected_id=None):
 
 
 def _provider_options(provider: str):
-    if provider == "openai":
-        return gr.update(choices=OPENAI_VOICES, value="alloy"), gr.update(visible=True)
-    return gr.update(choices=EDGE_VOICES, value="en-US-GuyNeural"), gr.update(visible=False)
+    paid = provider == "openai"
+    voices = OPENAI_VOICES if paid else EDGE_VOICES
+    return (
+        gr.update(choices=voices, value=voices[0][1]),
+        gr.update(visible=paid), gr.update(visible=paid), gr.update(visible=paid),
+    )
+
+
+def _voice_id(provider: str, voice: str) -> str:
+    # Gradio can submit the displayed label as a custom value after a selection.
+    voices = OPENAI_VOICES if provider == "openai" else EDGE_VOICES
+    return dict(voices).get(voice, voice or voices[0][1])
 
 
 def create_ui(config: UiConfig, service: QueueService | None = None):
@@ -170,13 +185,16 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
         try:
             if not files:
                 raise ValueError("Sélectionnez au moins un fichier EPUB.")
-            ceiling = float(max_cost) if max_cost and float(max_cost) > 0 else None
+            ceiling = None
             if provider == "openai":
                 service.set_openai_api_key(api_key)
+                if not service.has_openai_api_key():
+                    return OPENAI_KEY_HINT, gr.skip(), *_refresh(service)
                 preparation.set_api_key(api_key)
+                ceiling = float(max_cost) if max_cost and float(max_cost) > 0 else None
             jobs = service.add_books(
                 files, provider=provider, model=model if provider == "openai" else "",
-                voice=voice, max_cost=ceiling, destination_dir=destination,
+                voice=_voice_id(provider, voice), max_cost=ceiling, destination_dir=destination,
             )
             service.start()
             message = f"✅ {len(jobs)} livre(s) ajouté(s). La conversion démarre dans l’ordre affiché."
@@ -191,10 +209,12 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                 service.set_openai_api_key(api_key)
                 preparation.set_api_key(api_key)
             path = previewer.generate(
-                provider, model if provider == "openai" else "", voice,
+                provider, model if provider == "openai" else "", _voice_id(provider, voice),
                 api_key=api_key,
             )
             return str(path), "✅ Extrait prêt. Écoutez-le avant de lancer vos livres."
+        except MissingProviderKey:
+            return None, OPENAI_KEY_HINT
         except Exception as exc:
             return None, f"❌ {exc}"
 
@@ -374,26 +394,26 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
                     with gr.Accordion("Options de narration et de destination", open=False, elem_classes="options-panel"):
                         with gr.Row(elem_classes="settings-row"):
                             provider = gr.Dropdown(
-                                [("OpenAI (recommandé)", "openai"), ("Edge (gratuit)", "edge")],
-                                value="openai", label="Moteur vocal",
+                                [("Edge (gratuit)", "edge"), ("OpenAI (payant)", "openai")],
+                                value="edge", label="Moteur vocal",
                             )
                             voice = gr.Dropdown(
-                                OPENAI_VOICES, value="alloy", label="Voix",
+                                EDGE_VOICES, value=EDGE_VOICES[0][1], label="Voix",
                                 allow_custom_value=True,
                             )
                             model = gr.Dropdown(
                                 ["gpt-4o-mini-tts", "tts-1-hd", "tts-1"],
-                                value="gpt-4o-mini-tts", label="Modèle",
+                                value="gpt-4o-mini-tts", label="Modèle", visible=False,
                             )
                             max_cost = gr.Number(
-                                value=0, minimum=0, label="Plafond par livre (€)",
+                                value=0, minimum=0, label="Plafond par livre (€)", visible=False,
                                 info="0 désactive le plafond. Le montant affiché reste une estimation.",
                             )
                         with gr.Row(elem_classes="settings-row"):
                             with gr.Column(min_width=260):
                                 destination = folder_picker("Destination du M4B", default_destination)
                             api_key = gr.Textbox(
-                                value="", type="password", label="Clé API OpenAI (facultative)",
+                                value="", type="password", label="Clé API OpenAI", visible=False,
                                 info="Gardée seulement en mémoire jusqu’au redémarrage.",
                             )
                         with gr.Row(elem_classes="action-row"):
@@ -482,7 +502,7 @@ def create_ui(config: UiConfig, service: QueueService | None = None):
             </footer>
             """)
 
-        provider.change(_provider_options, provider, [voice, model])
+        provider.change(_provider_options, provider, [voice, model, max_cost, api_key])
         preview_button.click(
             preview_voice, [provider, model, voice, api_key], [preview_audio, notice]
         )
