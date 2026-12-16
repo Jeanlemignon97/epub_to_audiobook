@@ -8,6 +8,8 @@ from pathlib import Path
 
 import imageio_ffmpeg
 
+from .narration.progress import track_parts
+
 VOICES = {
     "fr-FR-HenriNeural": "Henri",
     "fr-FR-DeniseNeural": "Denise",
@@ -63,7 +65,7 @@ async def _request(text, provider_voice):
     return data
 
 
-def synthesize(text, provider_voice, before_chunk):
+def synthesize(text, provider_voice, on_progress):
     if not enabled() or provider_voice not in VOICES:
         raise ValueError("Voix personnelle désactivée.")
     # Keep one seekable chapter, preserving the original MP3 frames.
@@ -71,9 +73,7 @@ def synthesize(text, provider_voice, before_chunk):
         source = Path(work) / "parts.mp3"
         output = Path(work) / "chapter.mp3"
         with source.open("wb") as stream:
-            for part in chunks(text):
-                if before_chunk:
-                    before_chunk()
+            for part in track_parts(chunks(text), on_progress):
                 stream.write(asyncio.run(asyncio.wait_for(_request(part, provider_voice), 120)))
         subprocess.run(
             [imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-i", str(source),

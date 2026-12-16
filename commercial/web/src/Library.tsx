@@ -34,22 +34,50 @@ export type ShelfProps = {
 const working = (book: Book) => ["queued", "running"].includes(book.status);
 const playable = (book: Book) => book.chapters.some((c) => c.ready);
 
+function remaining(seconds: number) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const rest = seconds % 60;
+  return [
+    hours && hours + "\u00a0h",
+    minutes && minutes + "\u00a0min",
+    !hours && rest && rest + "\u00a0s",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function Status({ book }: { book: Book }) {
-  if (working(book))
+  if (working(book)) {
+    const waiting = book.status === "queued";
+    const measuring = book.eta == null && !book.progress;
+    const percent = book.progress
+      ? book.progress + "\u00a0%"
+      : "moins de 1\u00a0%";
+    let label = "Conversion · " + percent;
+    if (waiting) label = "En attente";
+    else if (measuring) label = "Conversion en cours";
+    else if (book.eta === 0) label = "Finalisation du fichier audio";
     return (
-      <div role="status">
+      <div role="status" aria-atomic="true" className="conversion-status">
         <p>
-          {book.status === "queued" ? "En attente" : "Conversion"} ·{" "}
-          {book.progress} %{" "}
-          {book.eta != null
-            ? "· environ " +
-              Math.max(1, Math.ceil(book.eta / 60)) +
-              " min restantes"
-            : ""}
+          <strong>{label}</strong>
+          {!waiting && book.eta == null && (
+            <span>Calcul du temps restant…</span>
+          )}
+          {!waiting && book.eta != null && book.eta > 0 && (
+            <span>Encore environ {remaining(book.eta)}</span>
+          )}
         </p>
-        <progress max="100" value={book.progress} />
+        <progress
+          aria-label={"Conversion de " + book.title}
+          aria-valuetext={label}
+          max="100"
+          value={waiting || measuring ? undefined : book.progress}
+        />
       </div>
     );
+  }
   if (book.status === "failed")
     return (
       <Notice error={book.error || "Conversion interrompue. Réessayez."} />

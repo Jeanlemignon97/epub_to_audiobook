@@ -7,7 +7,6 @@ import subprocess
 import sys
 import tempfile
 import wave
-from collections.abc import Callable
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -18,6 +17,7 @@ from . import personal
 from .adapters import google_speech
 from .core.errors import Failure, LeaseLost
 from .narration.domain import AZURE, AZURE_IDS, WAVENET
+from .narration.progress import Progress, track_parts
 from .epub_reader import parse_epub
 
 __all__ = ["parse_epub", "voices", "synthesize", "duration", "validate_config"]
@@ -111,13 +111,13 @@ def _cloud(client, chunk, voice):
     return google_speech.synthesize(client, chunk, voice)
 
 
-def synthesize(text: str, voice: str, *, before_chunk: Callable[[], None] | None = None,
+def synthesize(text: str, voice: str, *, on_progress: Progress | None = None,
                trial: bool = False) -> bytes:
     if voice not in {v["id"] for v in voices(trial=trial)} or not text.strip() or len(text) > 60_000:
         raise ValueError("Texte ou voix invalide.")
     if voice.startswith("edge-"):
         try:
-            return personal.synthesize(text, voice.removeprefix("edge-"), before_chunk)
+            return personal.synthesize(text, voice.removeprefix("edge-"), on_progress)
         except LeaseLost:
             raise
         except Exception:
@@ -133,9 +133,7 @@ def synthesize(text: str, voice: str, *, before_chunk: Callable[[], None] | None
                "-ar", str(rate), "-ac", "1", "-i", "pipe:0", "-ar", "24000",
                "-codec:a", "libmp3lame", "-b:a", "64k", str(output)]
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL) as encoder:
-            for chunk in _chunks(text, local and _MAC):
-                if before_chunk:
-                    before_chunk()
+            for chunk in track_parts(_chunks(text, local and _MAC), on_progress):
                 raw = (_local(chunk, voice, Path(work) / "part.wav") if local
                        else _cloud(client, chunk, voice))
                 with wave.open(io.BytesIO(raw)) as audio:

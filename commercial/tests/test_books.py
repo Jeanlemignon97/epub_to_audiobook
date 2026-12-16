@@ -299,22 +299,103 @@ def test_long_chapter_lease(client, monkeypatch, reclaimed):
     monkeypatch.setattr(db, "now", lambda: clock)
     calls = []
 
-    def synthesize(text, voice, *, before_chunk):
+    def synthesize(text, voice, *, on_progress):
         nonlocal clock
+        on_progress(0, 20)
         for i in range(20):
-            before_chunk()
             calls.append(i)
             clock += 75
             assert composition.worker().claim() is None
             if reclaimed and i == 13:
                 clock += library.LEASE
                 assert composition.worker().claim()
+            on_progress(i + 1, 20)
         return b"audio"
 
     monkeypatch.setattr(media, "synthesize", synthesize)
     assert composition.worker().run()
     assert len(calls) == (14 if reclaimed else 20)
-    assert client.get(book).json()["status"] == ("running" if reclaimed else "ready")
+    result = client.get(book).json()
+    assert result["status"] == ("running" if reclaimed else "ready")
+    assert result["progress"] == (0 if reclaimed else 100)
+    assert result["eta"] is None
+
+
+def test_progress_within_one_chapter_does_not_publish_or_charge_twice(client, monkeypatch):
+    book = upload(client)
+    selection = {**ORDER, "end": 0}
+    client.post(book + "/convert", json=selection).raise_for_status()
+    clock = db.now()
+    monkeypatch.setattr(db, "now", lambda: clock)
+    seen = []
+
+    def synthesize(text, voice, *, on_progress):
+        nonlocal clock
+        for done, elapsed in [(0, 0), (25, 10), (75, 20), (100, 10)]:
+            clock += elapsed
+            on_progress(done, 100)
+            detail = client.get(book).json()
+            seen.append((detail["progress"], detail["eta"]))
+            assert detail["status"] == "running" and not detail["chapters"][0]["ready"]
+            assert client.post(book + "/convert", json=selection).is_success
+            assert available(client) == 399500
+            with db.SessionLocal() as s:
+                assert s.query(db.Job).one().used == 0
+                assert s.query(db.Generation).count() == 0
+        return b"audio"
+
+    monkeypatch.setattr(media, "synthesize", synthesize)
+    assert composition.worker().run()
+    assert seen == [(0, None), (25, 30), (75, 10), (99, 0)]
+    result = client.get(book).json()
+    assert result["progress"] == 100 and result["status"] == "ready"
+    assert result["eta"] is None and available(client) == 399500
+    with db.SessionLocal() as s:
+        assert s.query(db.Generation).one().characters == 500
+    assert not composition.worker().run()
+
+
+def test_partial_chapter_failure_resets_progress_to_saved_audio(client, monkeypatch):
+    monkeypatch.setattr(media, "parse_epub", lambda _: dict(
+        title="Livre", author="Auteur", cover=None,
+        chapters=[dict(title="I", text="a" * 500), dict(title="II", text="b" * 500)]))
+    book = upload(client)
+    client.post(book + "/convert", json=ORDER).raise_for_status()
+    seen = []
+
+    def synthesize(text, voice, *, on_progress):
+        if text == TEXTS[0]:
+            on_progress(1, 2)
+            seen.append(client.get(book).json()["progress"])
+            return b"audio"
+        on_progress(1, 2)
+        seen.append(client.get(book).json()["progress"])
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(media, "synthesize", synthesize)
+    assert composition.worker().run()
+    assert seen == [25, 75]
+    result = client.get(book).json()
+    assert result["status"] == "failed" and result["progress"] == 50
+    assert result["eta"] is None and available(client) == 399500
+
+
+def test_no_charge_for_unpublished_audio_after_last_chunk(client, monkeypatch):
+    book = upload(client)
+    client.post(book + "/convert", json={**ORDER, "end": 0}).raise_for_status()
+
+    def synthesize(text, voice, *, on_progress):
+        on_progress(1, 1)
+        return b"audio"
+
+    monkeypatch.setattr(media, "synthesize", synthesize)
+    write = Mock(side_effect=OSError())
+    monkeypatch.setattr(storage, "put", write)
+    assert composition.worker().run()
+    write.assert_called_once()
+    result = client.get(book).json()
+    assert result["progress"] == 0 and result["eta"] is None and result["status"] == "failed"
+    assert not result["chapters"][0]["ready"] and available(client) == 400000
 
 
 def test_upload_concurrent_replay_and_conflict(client):

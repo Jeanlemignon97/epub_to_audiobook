@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+from ..narration.progress import Progress
+
 
 class Reader(Protocol):
     id: str
@@ -35,7 +37,7 @@ class Book(Protocol):
 
 class Speech(Protocol):
     def voices(self) -> list[dict]: ...
-    def synthesize(self, text: str, voice: str, *, before_chunk: Callable | None = None) -> bytes: ...
+    def synthesize(self, text: str, voice: str, *, on_progress: Progress | None = None) -> bytes: ...
     def duration(self, mp3: bytes) -> float: ...
 
 

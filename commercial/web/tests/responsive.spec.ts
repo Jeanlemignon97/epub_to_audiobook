@@ -83,7 +83,10 @@ async function mock(page: Page, profile = account) {
                 error:
                   "La conversion a été interrompue. Vérifiez votre connexion puis réessayez.",
               },
-              { ...book, id: "c", status: "running", eta: 300 },
+              { ...book, id: "c", status: "running", progress: 13, eta: 3599 },
+              { ...book, id: "d", status: "queued", progress: 0, eta: null },
+              { ...book, id: "e", status: "running", progress: 0, eta: null },
+              { ...book, id: "f", status: "running", progress: 99, eta: 0 },
             ]
           : [];
         break;
@@ -145,6 +148,45 @@ const sizes = [
   [1366, 1024],
   [640, 320],
 ];
+
+test("Un seul chapitre avance et se termine sans recharger la bibliothèque", async ({
+  page,
+}) => {
+  await mock(page);
+  let state = { status: "running", progress: 0, eta: null as number | null };
+  await page.route("**/api/v1/books", (route) =>
+    route.fulfill({
+      json: [
+        {
+          ...book,
+          ...state,
+          chapters: [{ ...book.chapters[0], ready: state.status === "ready" }],
+        },
+      ],
+    }),
+  );
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  const bar = page.getByRole("progressbar", { name: "Conversion de " + title });
+  await expect(page.getByText(/Calcul du temps restant/)).toBeVisible();
+  await expect(bar).not.toHaveAttribute("value");
+  state = { status: "running", progress: 16, eta: 54 };
+  await expect(page.getByText("Conversion · 16 %")).toBeVisible();
+  await expect(page.getByText("Encore environ 54 s")).toBeVisible();
+  await expect(bar).toHaveAttribute("value", "16");
+  await page.reload();
+  await expect(bar).toHaveAttribute("value", "16");
+  state = { status: "running", progress: 99, eta: 0 };
+  await expect(page.getByText("Finalisation du fichier audio")).toBeVisible();
+  await expect(bar).toHaveAttribute("value", "99");
+  state = { status: "ready", progress: 100, eta: null };
+  await expect(page.getByText("Prêt à écouter")).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Lire et écouter" }),
+  ).toBeEnabled();
+});
+
 async function check(page: Page, width: number, height: number, scale: number) {
   await page.setViewportSize({ width, height });
   await page.evaluate((scale) => {
@@ -160,7 +202,7 @@ async function check(page: Page, width: number, height: number, scale: number) {
     if (document.documentElement.scrollWidth > innerWidth + 1)
       errors.push("document");
     for (const el of document.querySelectorAll<HTMLElement>(
-      "button,h1,h2,h3,p,strong,dt,dd,label,a,input,select",
+      "button,h1,h2,h3,p,strong,dt,dd,label,a,input,select,progress",
     )) {
       const r = el.getBoundingClientRect();
       if (!r.width) continue;
@@ -218,6 +260,27 @@ for (const scale of [1, 1.3])
     ]) {
       await page.goto("/?view=" + route + "#" + route);
       await expect(page.getByText(marker).first()).toBeVisible();
+      if (route === "home") {
+        const status = page.getByRole("status");
+        await expect(
+          status.filter({ hasText: "En attente" }).locator("progress"),
+        ).not.toHaveAttribute("value");
+        await expect(
+          status
+            .filter({ hasText: "Calcul du temps restant" })
+            .locator("progress"),
+        ).not.toHaveAttribute("value");
+        await expect(
+          status
+            .filter({ hasText: /Encore environ 59\smin 59\ss/ })
+            .locator("progress"),
+        ).toHaveAttribute("value", "13");
+        await expect(
+          status
+            .filter({ hasText: "Finalisation du fichier audio" })
+            .locator("progress"),
+        ).toHaveAttribute("value", "99");
+      }
       await verify();
     }
     await page.route("https://**", (r) => r.abort());

@@ -21,6 +21,20 @@ Le [stockage SQL](app/adapters/sql.py) verrouille le compte avant de modifier se
 
 Les [tests d’architecture](tests/test_architecture.py) vérifient les dépendances, la réutilisation d’un extrait sans nouvelle synthèse et le démarrage du traitement sans FastAPI. Les tests d’intégration couvrent les accès simultanés et les clients HTTP.
 
+## Suivi de la conversion
+
+Les clients web et mobile utilisent les mêmes champs de `GET /api/v1/books`. La progression couvre la sélection à produire, en excluant les chapitres déjà prêts avec cette voix. Chaque réponse audio validée fait avancer la part du chapitre en cours selon la taille de la portion traitée. Le serveur estime le temps restant d’après les caractères traités depuis la prise en charge du travail.
+
+| État | Affichage |
+|---|---|
+| `queued` | En attente |
+| `running`, `eta: null` | Calcul du temps restant |
+| `running`, `eta > 0` | Pourcentage et estimation en secondes |
+| `running`, `eta: 0` | Finalisation de la dernière piste, 99 % au maximum |
+| `ready` | Sélection enregistrée, 100 % |
+
+Les réponses intermédiaires ne créent aucune piste et ne modifient pas le quota réservé. Lors d’une reprise ou d’un échec, la progression revient au dernier chapitre enregistré. Seuls les chapitres publiés sont décomptés du solde final du lecteur. Un fournisseur vocal peut facturer les requêtes déjà effectuées, y compris si l’enregistrement de la piste échoue.
+
 ## Reprise après une réponse perdue
 
 Créer un UUID par intention utilisateur et l’enregistrer avant le premier envoi. Réutiliser cet UUID et les mêmes données tant que la réponse reste incertaine. Un nouveau clic volontaire après confirmation peut constituer une nouvelle commande. Deux clés différentes ne désignent pas nécessairement la même intention.

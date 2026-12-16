@@ -1,9 +1,11 @@
 """One job at a time, short transactions around long speech calls."""
 import logging
 from dataclasses import dataclass
+from functools import partial
 from typing import Callable
 
 from ..narration.domain import AZURE_IDS
+from ..narration.progress import estimate
 from .errors import Failure, LeaseLost
 from .ledger import Ledger
 from .library import LEASE, prefix, uid
@@ -43,6 +45,8 @@ class Worker:
                     book = store.find(owner, job.book_id)
                     job.lease, job.expires = uid(), self.clock() + LEASE
                     book.status = "running"
+                    # A new worker can only resume from published chapters.
+                    book.progress, book.eta = job.used * 100 // job.total, None
                     store.commit()
                     return job, book
                 store.rollback()
@@ -52,6 +56,7 @@ class Worker:
         ledger = Ledger(store, self.clock)
         ledger.settle(user, job.id, job.used)
         book.status = "failed" if error else "ready"
+        book.progress = job.used * 100 // job.total
         book.error, book.eta = error, None
         ledger.notify(user, "incident" if error else "ready", job.id)
         store.remove_job(job)
@@ -70,7 +75,7 @@ class Worker:
                 raise
             user = store.lock(claim.user_id)
             job = store.job_by_id(claim.id)
-            if not job or job.lease != claim.lease or not job.pending or job.pending[0] != index:
+            if not self.owns_chapter(job, claim, index):
                 store.discard(key)
                 store.commit()
                 return False
@@ -88,21 +93,30 @@ class Worker:
             job.used += old["characters"]
             job.pending = job.pending[1:]
             job.expires = self.clock() + LEASE
-            book.progress = job.used * 100 // job.total
             if not job.pending:
                 self.finish(store, user, job, book)
             else:
-                book.eta = max(1, (self.clock() - started) * (job.total - job.used) // (job.used - previous))
+                book.progress, book.eta = estimate(job.used, job.total, previous, self.clock() - started)
             store.commit()
             return True
 
-    def renew(self, claim):
+    def owns_chapter(self, job, claim, index):
+        return (job is not None and job.lease == claim.lease and job.expires > self.clock()
+                and bool(job.pending) and job.pending[0] == index)
+
+    def progress(self, claim, index, started, done, total):
         with self.factory() as store:
             store.lock(claim.user_id)
             job = store.job_by_id(claim.id)
-            if not job or job.lease != claim.lease or job.expires <= self.clock():
+            if not self.owns_chapter(job, claim, index):
                 raise LeaseLost
             job.expires = self.clock() + LEASE
+            if done:
+                # Only chapter_done changes the reservation or publishes a track.
+                book = store.find(claim.user_id, claim.book_id)
+                partial_chars = book.chapters[index]["characters"] * done // total
+                book.progress, book.eta = estimate(
+                    job.used + partial_chars, job.total, claim.used, self.clock() - started)
             store.commit()
 
     def run(self):
@@ -115,7 +129,8 @@ class Worker:
         try:
             texts = self.objects.texts(prefix(book))
             for index in claim.pending:
-                data = self.speech.synthesize(texts[index], book.voice, before_chunk=lambda: self.renew(claim))
+                data = self.speech.synthesize(texts[index], book.voice,
+                                              on_progress=partial(self.progress, claim, index, started))
                 if not self.chapter_done(claim, index, data, self.speech.duration(data), started, claim.used):
                     break
         except LeaseLost:

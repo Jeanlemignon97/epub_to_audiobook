@@ -139,6 +139,34 @@ def test_local():
     assert 1 < media.duration(audio) < 10
 
 
+def test_wavenet_progress_only_advances_for_valid_audio(monkeypatch):
+    monkeypatch.setenv("LISEO_WAVENET_PROJECT", "test-progress")
+    wav = io.BytesIO()
+    with wave.open(wav, "wb") as w:
+        w.setparams((1, 2, 24000, 0, "NONE", ""))
+        w.writeframes(bytes(48000))
+    text = "L'océan est calme. " * 1200
+    expected = list(media._chunks(text))
+    assert len(expected) > 2 and len(expected[-1]) < len(expected[0])
+    total = sum(map(len, expected))
+    events = []
+    def speech(client, chunk, voice):
+        events.append(chunk)
+        return wav.getvalue()
+    monkeypatch.setattr(media.google_speech, "synthesize", speech)
+    def progress(done, size):
+        events.append((done, size))
+    result = media.synthesize(text, "fr-FR-Wavenet-G", on_progress=progress)
+    assert media.duration(result) == pytest.approx(len(expected), abs=0.01)
+    assert events[1::2] == expected
+    assert events[::2] == [(sum(map(len, expected[:i])), total) for i in range(len(expected)+1)]
+    events.clear()
+    monkeypatch.setattr(media.google_speech, "synthesize", Mock(return_value=b""))
+    with pytest.raises(EOFError):
+        media.synthesize(text, "fr-FR-Wavenet-G", on_progress=progress)
+    assert events == [(0, total)]
+
+
 @pytest.mark.parametrize("with_azure", [False, True])
 def test_trial(monkeypatch, tmp_path, with_azure):
     monkeypatch.setenv("MODE", "cloud")
@@ -218,9 +246,11 @@ def test_personal_paragraphs_and_failures(monkeypatch):
         raise RuntimeError("unavailable")
 
     monkeypatch.setattr(personal, "_request", unavailable)
+    progress = Mock()
     with pytest.raises(Failure, match="Microsoft Edge est indisponible"):
-        media.synthesize("Salut", "edge-fr-FR-HenriNeural")
+        media.synthesize("Salut", "edge-fr-FR-HenriNeural", on_progress=progress)
     assert seen == [("Salut.", "fr-FR-HenriNeural")]
+    progress.assert_called_once_with(0, 6)
 
 
 def test_commercial_french_preferences(monkeypatch):

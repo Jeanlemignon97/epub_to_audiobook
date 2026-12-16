@@ -25,7 +25,8 @@ def test_core_does_not_depend_on_frameworks_or_adapters():
                         continue
                     if node.level:
                         assert (package == "core" and node.level == 2 and
-                                node.module in {"narration.domain", "narration.application"}), path
+                                node.module in {"narration.domain", "narration.application",
+                                                "narration.progress"}), path
                         continue
                     names = [node.module]
                 elif isinstance(node, ast.Import):
