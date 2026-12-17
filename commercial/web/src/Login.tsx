@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
-import { auth, authTrial, captchaKey } from "./api";
+import { auth, authTrial, captchaKey, r2Pilot } from "./api";
 import { Button } from "./ui/button";
 import { Notice } from "./ui/parts";
 export function Login({ linkFailed }: { linkFailed: boolean }) {
@@ -78,12 +78,14 @@ export function Login({ linkFailed }: { linkFailed: boolean }) {
   return (
     <main className="shell login">
       <div className="intro">
-        <img src="/voyage.svg" alt="" />
+        <img src="/voyage.svg" width={430} height={280} alt="" />
         <h1>Vos livres, à voix haute.</h1>
         <p>
-          {authTrial
-            ? "Importez un EPUB et reprenez votre écoute dans votre bibliothèque privée sur cet ordinateur."
-            : "Importez un EPUB, choisissez une voix et retrouvez votre dernière phrase sur tous vos appareils."}
+          {r2Pilot
+            ? "Vos textes, couvertures et pistes audio sont stockés dans un espace privé sur Cloudflare R2 en Union européenne."
+            : authTrial
+              ? "Importez un EPUB et reprenez votre écoute dans votre bibliothèque privée sur cet ordinateur."
+              : "Importez un EPUB, choisissez une voix et retrouvez votre dernière phrase sur tous vos appareils."}
         </p>
       </div>
       <form onSubmit={submit} className="panel flow">

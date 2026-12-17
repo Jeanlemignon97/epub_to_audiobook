@@ -10,6 +10,7 @@ import {
 import {
   auth,
   authTrial,
+  r2Pilot,
   base,
   local,
   loginReturn,
@@ -168,11 +169,13 @@ function Workspace({ logout }: { logout: () => void }) {
       </header>
       <main className="shell flow">
         <div className="testmode">
-          {authTrial
-            ? "Bibliothèque locale · Paiements simulés"
-            : account.local
-              ? "Version personnelle · Paiements simulés"
-              : "Bêta privée · Paiements de test"}
+          {r2Pilot
+            ? "Stockage privé R2 en Europe · Paiements simulés"
+            : authTrial
+              ? "Bibliothèque locale · Paiements simulés"
+              : account.local
+                ? "Version personnelle · Paiements simulés"
+                : "Bêta privée · Paiements de test"}
         </div>
         {error && (
           <div className="actions">

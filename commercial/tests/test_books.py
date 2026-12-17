@@ -226,6 +226,28 @@ def test_supabase_pilot_isolates_accounts_and_media(client, monkeypatch):
     assert c.get(LIB).json()[0]["id"] == book.split("/")[-1]
 
 
+def test_authorize_and_validate_range_before_storage(client, monkeypatch):
+    c = client
+    book = upload(c)
+    assert c.post(book + "/convert", json=ORDER).is_success
+    assert composition.worker().run()
+    url = book + "/chapters/0/audio"
+    read = Mock(wraps=storage.read)
+    monkeypatch.setattr(storage, "read", read)
+    assert c.get(url, headers={"Range": "bytes=510-"}).status_code == 416
+    with monkeypatch.context() as m:
+        m.setenv("LISEO_SUPABASE_AUTH", "1")
+        m.setenv("SESSION_SECRET", "s" * 32)
+        m.setattr(auth, "verify", lambda _: (str(uuid4()), "other@example.test"))
+        assert c.get(url).status_code == 401
+        assert c.get(url, headers={"Authorization": "Bearer other"}).status_code == 404
+    read.assert_not_called()
+    res = c.get(url, headers={"Range": "bytes=-5"})
+    assert res.status_code == 206 and res.content == b"audio"
+    assert res.headers["Content-Range"] == "bytes 500-504/505"
+    assert read.call_args.kwargs == {"byte_range": (500, 504)}
+
+
 def test_auth_trial_fails_closed(monkeypatch):
     monkeypatch.setenv("LISEO_SUPABASE_AUTH", "1")
     monkeypatch.setenv("SUPABASE_URL", "http://outside.example")

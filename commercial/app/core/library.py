@@ -29,6 +29,16 @@ def chapter(book, index):
     return book.chapters[index]
 
 
+@dataclass(frozen=True)
+class AudioTrack:
+    objects: Objects
+    key: str
+    size: int
+
+    def read(self, byte_range: tuple[int, int] | None = None) -> bytes:
+        return self.objects.read(self.key, byte_range=byte_range)
+
+
 @dataclass
 class ConversionWriter:
     ledger: Ledger
@@ -210,16 +220,13 @@ class Library:
             raise Failure("missing", "Couverture absente.")
         return self.objects.read(prefix(book) + "cover.jpg")
 
-    def audio_object(self, user, ident, index):
+    def audio(self, user, ident, index) -> AudioTrack:
         self.active(user)
         book = self.book(user, ident)
         part = chapter(book, index)
         if not part["ready"]:
             raise Failure("missing", "Audio indisponible.")
-        return {"key": prefix(book) + part["file"], "size": part["size"]}
-
-    def audio(self, user, ident, index):
-        return self.objects.read(self.audio_object(user, ident, index)["key"])
+        return AudioTrack(self.objects, prefix(book) + part["file"], part["size"])
 
     def preview(self, user, ident, key, voice, index):
         user = self.store.lock(user.id)

@@ -13,6 +13,7 @@ export const authTrial =
   env.DEV &&
   env.VITE_LOCAL_AUTH === "true" &&
   ["localhost", "127.0.0.1"].includes(location.hostname);
+export const r2Pilot = authTrial && env.VITE_R2_PILOT === "true";
 export const local =
   env.VITE_LOCAL === "true" ||
   (env.DEV && env.VITE_LOCAL_AUTH !== "true" && !env.VITE_SUPABASE_URL);

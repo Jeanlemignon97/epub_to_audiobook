@@ -202,7 +202,7 @@ async function check(page: Page, width: number, height: number, scale: number) {
     if (document.documentElement.scrollWidth > innerWidth + 1)
       errors.push("document");
     for (const el of document.querySelectorAll<HTMLElement>(
-      "button,h1,h2,h3,p,strong,dt,dd,label,a,input,select,progress",
+      "button,h1,h2,h3,p,strong,dt,dd,label,a,input,select,progress,.testmode",
     )) {
       const r = el.getBoundingClientRect();
       if (!r.width) continue;
@@ -233,10 +233,18 @@ async function check(page: Page, width: number, height: number, scale: number) {
   expect(defects, page.url() + " " + width + " scale " + scale).toEqual([]);
   const last = page.locator("button:visible").last();
   if (await last.count()) {
-    await last.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    await expect(last).toBeInViewport();
-    const box = await last.boundingBox();
-    expect(box!.y + box!.height).toBeLessThanOrEqual(height - 10);
+    // WebKit can finish an orientation change or insert a validation notice
+    // between scrolling and measuring. Require the whole target to fit.
+    await expect
+      .poll(async () =>
+        last.evaluate((el) => {
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+          const { top, bottom } = el.getBoundingClientRect();
+          return top >= 0 && bottom <= innerHeight - 10;
+        }),
+      )
+      .toBe(true);
+    await expect(last).toBeInViewport({ ratio: 1 });
   }
 }
 for (const scale of [1, 1.3])
@@ -331,6 +339,9 @@ for (const scale of [1, 1.3])
         },
       );
       await page.goto("http://127.0.0.1:5184/?code=expired");
+      await expect(
+        page.getByText(/Cloudflare R2 en Union européenne/),
+      ).toBeVisible();
       const input = page.getByLabel("Adresse e-mail");
       const action = page.getByRole("button", {
         name: "Recevoir un lien de connexion",
@@ -345,6 +356,8 @@ for (const scale of [1, 1.3])
         await action.click();
         await expect(input).toBeFocused();
         await expect(input).toBeInViewport();
+        // Dismiss native validation before emulating the next orientation.
+        await input.blur();
       }
       await input.fill(account.email);
       await action.click();
@@ -370,6 +383,28 @@ for (const scale of [1, 1.3])
       for (const [w, h] of sizes) await check(page, w, h, scale);
       await page.getByRole("button", { name: /Changer d’adresse/ }).click();
       await expect(input).toBeEditable();
+      const populate = await mock(page, { ...account, admin: false });
+      await page.route("**/api/v1/session", (route) =>
+        route.fulfill({ status: 204 }),
+      );
+      await page.evaluate(() => {
+        localStorage.setItem(
+          "sb-demo-auth-token",
+          JSON.stringify({
+            user: { id: "reader" },
+            access_token: "mock-token",
+            refresh_token: "mock-refresh",
+            token_type: "bearer",
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+          }),
+        );
+      });
+      populate();
+      await page.reload();
+      await expect(
+        page.getByText("Stockage privé R2 en Europe · Paiements simulés"),
+      ).toBeVisible();
+      for (const [w, h] of sizes) await check(page, w, h, scale);
     },
   );
 

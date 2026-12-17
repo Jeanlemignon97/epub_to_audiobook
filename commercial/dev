@@ -1,12 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-unset DATABASE_URL DATA_DIR LISEO_WAVENET_PROJECT
-export MODE=local LISEO_SUPABASE_AUTH=0 VITE_LOCAL=true VITE_LOCAL_AUTH=false
+unset DATABASE_URL DATA_DIR LISEO_WAVENET_PROJECT R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+export MODE=local LISEO_SUPABASE_AUTH=0 VITE_LOCAL=true VITE_LOCAL_AUTH=false LISEO_R2=0 VITE_R2_PILOT=false
 api=8787
 web=5173
 host=127.0.0.1
-if [ "$#" -eq 1 ] && [ "$1" = --auth ]; then
+if [ "$#" -eq 1 ] && [[ "$1" = --auth || "$1" = --r2 || "$1" = --setup-r2 || "$1" = --check-r2 ]]; then
   if [ ! -f .env.auth ]; then
     echo "Fichier commercial/.env.auth manquant. Voir README.md, section Connexion Supabase." >&2
     exit 2
@@ -22,12 +22,29 @@ if [ "$#" -eq 1 ] && [ "$1" = --auth ]; then
   export LISEO_SUPABASE_AUTH=1 PERSONAL_EDGE=0 VITE_LOCAL=false VITE_LOCAL_AUTH=true
   export VITE_SUPABASE_URL="$SUPABASE_URL" VITE_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
   export DATA_DIR="$PWD/data/auth/$(printf '%s' "$SUPABASE_URL" | openssl dgst -sha256 -r | cut -c1-16)"
+  if [ "$1" != --auth ]; then
+    export LISEO_R2=1 VITE_R2_PILOT=true R2_BUCKET=liseo-pilot-eu
+    if [ "$1" != --setup-r2 ]; then
+      if [ ! -f .env.r2 ] || [ -L .env.r2 ]; then
+        echo "Configuration R2 manquante. Lancez ./dev --setup-r2." >&2
+        exit 2
+      fi
+      while IFS= read -r setting; do
+        if [[ ! "$setting" =~ ^R2_(ACCOUNT_ID|ACCESS_KEY_ID|SECRET_ACCESS_KEY)=[a-zA-Z0-9_+/=-]+$ ]]; then
+          echo "Configuration .env.r2 invalide." >&2
+          exit 2
+        fi
+        export "$setting"
+      done < .env.r2
+      export DATA_DIR="$PWD/data/r2/$(printf '%s' "$SUPABASE_URL/$R2_ACCOUNT_ID/$R2_BUCKET" | openssl dgst -sha256 -r | cut -c1-16)"
+    fi
+  fi
   api=8790
   web=3000
   host=localhost
 elif [ "$#" -ne 0 ]; then
   if [ "$#" -ne 2 ] || [[ "$1" != --wavenet && "$1" != --check-wavenet ]]; then
-    echo "Usage: ./dev [--auth | --wavenet ID_PROJET | --check-wavenet ID_PROJET]" >&2
+    echo "Usage: ./dev [--auth | --setup-r2 | --check-r2 | --r2 | --wavenet ID_PROJET | --check-wavenet ID_PROJET]" >&2
     exit 2
   fi
   export LISEO_WAVENET_PROJECT="$2" PERSONAL_EDGE=0
@@ -41,7 +58,12 @@ elif [ "$#" -ne 0 ]; then
 fi
 if [ ! -x .venv/bin/python ]; then python3.11 -m venv .venv; fi
 if ! .venv/bin/python -c 'from app.main import app' >/dev/null 2>&1; then
-  .venv/bin/python -m pip install -r requirements.txt
+  (unset SESSION_SECRET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; .venv/bin/python -m pip install -r requirements.txt)
+fi
+if [ "${1:-}" = --setup-r2 ]; then
+  exec .venv/bin/python -m app.r2_pilot configure
+elif [ "${1:-}" = --check-r2 ]; then
+  exec .venv/bin/python -m app.r2_pilot check
 fi
 if [ -n "${LISEO_WAVENET_PROJECT:-}" ]; then
   .venv/bin/python -m app.adapters.google_speech
@@ -53,7 +75,9 @@ export PERSONAL_EDGE="${PERSONAL_EDGE:-1}"
 if [ "$PERSONAL_EDGE" = 1 ] && ! .venv/bin/python -c 'import edge_tts' >/dev/null 2>&1; then
   .venv/bin/python -m pip install -r requirements-personal.txt
 fi
-if [ ! -d web/node_modules ]; then (cd web && npm ci); fi
+if [ ! -d web/node_modules ]; then
+  (unset SESSION_SECRET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; cd web && npm ci)
+fi
 .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port "$api" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
@@ -64,5 +88,5 @@ for i in {1..60}; do
   sleep .5
 done
 cd web
-unset SESSION_SECRET
+unset SESSION_SECRET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID R2_BUCKET
 LOCAL_API=http://127.0.0.1:$api ./node_modules/.bin/vite --host "$host" --port "$web" --strictPort

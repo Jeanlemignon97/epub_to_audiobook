@@ -162,18 +162,19 @@ def media_object(id: str, index: int, books: Books, user: MediaReader,
     secret = os.getenv("WORKER_KEY", "")
     if MODE != "cloud" or len(secret) < 32 or not hmac.compare_digest(secret.encode(), key.encode()):
         raise HTTPException(403, "Accès réservé.")
-    return books.audio_object(user, id, index)
+    track = books.audio(user, id, index)
+    return {"key": track.key, "size": track.size}
 
 
 @router.get("/books/{id}/chapters/{index}/audio", response_class=Response,
             responses={200: MP3, 206: MP3, 416: {"description": "Plage invalide"}})
 def audio(id: str, index: int, books: Books, user: MediaReader,
           byte_range: str | None = Header(None, alias="Range")):
-    raw = books.audio(user, id, index)
+    track = books.audio(user, id, index)
     headers = {"Accept-Ranges": "bytes"}
     if not byte_range:
-        return Response(raw, media_type="audio/mpeg", headers=headers)
-    size = len(raw)
+        return Response(track.read(), media_type="audio/mpeg", headers=headers)
+    size = track.size
     match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", byte_range)
     start, end = match.groups() if match else ("", "")
     if start:
@@ -184,7 +185,7 @@ def audio(id: str, index: int, books: Books, user: MediaReader,
         headers["Content-Range"] = f"bytes */{size}"
         return Response(status_code=416, headers=headers)
     headers["Content-Range"] = f"bytes {first}-{last}/{size}"
-    return Response(raw[first:last + 1], 206, headers, media_type="audio/mpeg")
+    return Response(track.read((first, last)), 206, headers, media_type="audio/mpeg")
 
 
 @router.post("/books/{id}/preview", response_class=Response, responses={200: MP3})

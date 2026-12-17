@@ -40,6 +40,20 @@ Dans Supabase Auth, vérifiez l’URL du site `http://localhost:3000`, la connex
 
 La bêta hébergée conserve les invitations par identifiant, les codes par e-mail et Turnstile. Le mode d’essai par lien est limité au serveur de développement sur la boucle locale.
 
+## Stockage privé Cloudflare R2 sur le Mac
+
+L’essai R2 utilise Supabase pour la connexion et conserve l’index des livres, les droits et la progression sur le Mac dans `commercial/data/r2/`. Chaque combinaison projet Supabase, compte Cloudflare et compartiment dispose de son propre index. **Conservez cet index** pour retrouver les objets distants. Il n’y a pas encore de synchronisation des bibliothèques entre machines.
+
+1. Activez le service après avoir consulté la [tarification R2](https://developers.cloudflare.com/r2/pricing/). Créez le compartiment **liseo-pilot-eu** en classe Standard, avec la [juridiction Union européenne](https://developers.cloudflare.com/r2/reference/data-location/). Un simple choix de région ne remplace pas la juridiction.
+2. Vérifiez que l’adresse publique `r2.dev` est désactivée et qu’aucun domaine personnalisé ou Worker public ne donne accès au compartiment. Aucun accès direct depuis le navigateur ni règle CORS ne sont nécessaires.
+3. Créez des [identifiants S3 R2](https://developers.cloudflare.com/r2/api/tokens/) limités à **Object Read & Write** pour **ce seul compartiment**. Depuis la racine du dépôt, lancez `./commercial/dev --setup-r2`. Saisissez les trois valeurs dans le terminal. Elles sont masquées et enregistrées dans `commercial/.env.r2` avec des permissions privées après vérification. Ne les envoyez pas dans une conversation.
+4. Pour refaire la vérification, lancez `./commercial/dev --check-r2`. Elle écrit 64 octets aléatoires, relit le contenu et une plage, teste le refus des requêtes anonymes sur le point d’accès S3 puis supprime cet objet de contrôle. Le contrôle distinct des domaines publics à l’étape 2 reste nécessaire.
+5. Si `--auth` est en cours, arrêtez-le avant de lancer `./commercial/dev --r2` sur [la même adresse](http://localhost:3000/). Vérifiez la mention **Stockage privé R2 en Europe**. Utilisez **Essayer avec « La traversée »** pour le premier essai.
+
+Seuls les nouveaux imports dans ce mode écrivent dans R2. Le service conserve le texte extrait, la couverture éventuelle, les extraits audio et les chapitres MP3 sous des identifiants opaques. L’EPUB original reste chez le lecteur. Les paiements sont simulés et les voix de cet essai sont locales. Pour revenir à la bibliothèque du Mac, arrêtez le pilote et relancez `./commercial/dev --auth`. Aucune copie ni suppression automatique entre les deux bibliothèques.
+
+La bêta hébergée utilise un compartiment et des identifiants distincts. Voir la configuration plus bas.
+
 ## Tester Google WaveNet G
 
 Suivez le [guide de connexion et d’essai](VOICES.md#essayer-wavenet-g-sur-un-epub-depuis-le-mac). La commande `./commercial/dev --check-wavenet ID_PROJET` vérifie la voix sans transmettre de texte. La commande `./commercial/dev --wavenet ID_PROJET` lance une bibliothèque distincte sur [le port 5174](http://127.0.0.1:5174/). Google peut facturer les extraits et les chapitres générés.

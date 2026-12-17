@@ -42,6 +42,7 @@ export default defineConfig({
       env: {
         VITE_LOCAL: "false",
         VITE_LOCAL_AUTH: "true",
+        VITE_R2_PILOT: "true",
         VITE_SUPABASE_URL: "https://demo.supabase.co",
         VITE_SUPABASE_ANON_KEY: "test",
       },
