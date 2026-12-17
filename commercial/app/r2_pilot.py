@@ -9,11 +9,31 @@ from uuid import uuid4
 
 import httpx
 from botocore.exceptions import BotoCoreError, ClientError
+from defusedxml import ElementTree as XML
+from defusedxml.common import DefusedXmlException
 
 from . import storage
 from .core.errors import Failure
 
 CONFIG = Path(__file__).resolve().parents[1] / ".env.r2"
+
+
+def _anonymous_read_denied(response: httpx.Response) -> bool:
+    if response.status_code in (401, 403):
+        return True
+    # R2's EU S3 endpoint also rejects an unsigned GET as a missing
+    # Authorization argument. Other 400s cannot prove the object is private.
+    if response.status_code != 400 or len(response.content) > 4096:
+        return False
+    try:
+        error = XML.fromstring(response.content, forbid_dtd=True)
+    except (XML.ParseError, DefusedXmlException, LookupError, ValueError):
+        return False
+    return (
+        error.tag == "Error"
+        and error.findtext("Code") == "InvalidArgument"
+        and error.findtext("Message") == "Authorization"
+    )
 
 
 def verify():
@@ -34,7 +54,7 @@ def verify():
         # in the dashboard before issuing bucket-scoped credentials.
         url = f"{client.meta.endpoint_url}/{bucket}/{key}"
         response = httpx.get(url, timeout=10, follow_redirects=False)
-        if response.status_code not in (401, 403):
+        if not _anonymous_read_denied(response):
             raise RuntimeError("Refus de lecture anonyme non confirmé sur le point d’accès S3.")
     finally:
         storage.delete(key)

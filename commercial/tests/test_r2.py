@@ -74,8 +74,26 @@ def test_cleanup_stays_in_book_and_rejects_stalled_deletions(pilot, monkeypatch)
     client.delete_objects.assert_called_once()
 
 
-@pytest.mark.parametrize("anonymous", [200, 302, 403, 503])
-def test_probe_never_leaves_a_test_object_or_accepts_public_reads(pilot, monkeypatch, anonymous):
+MISSING_AUTH = b"<Error><Code>InvalidArgument</Code><Message>Authorization</Message></Error>"
+
+
+@pytest.mark.parametrize("status,body,denied", [
+    (200, b"private", False),
+    (200, MISSING_AUTH, False),
+    (206, b"partial", False),
+    (302, b"", False),
+    (400, MISSING_AUTH, True),
+    (400, MISSING_AUTH.replace(b"Authorization", b"Range"), False),
+    (400, MISSING_AUTH.replace(b"InvalidArgument", b"Other"), False),
+    (400, MISSING_AUTH.replace(b"Error", b"Other"), False),
+    (400, b"Authorization", False),
+    (400, b"<!DOCTYPE Error>" + MISSING_AUTH, False),
+    (401, b"", True),
+    (403, b"", True),
+    (503, b"", False),
+])
+def test_probe_never_leaves_a_test_object_or_accepts_public_reads(
+        pilot, monkeypatch, status, body, denied):
     client = Mock()
     client.meta.endpoint_url = "https://private.example.test"
     client.list_objects_v2.return_value = {}
@@ -84,9 +102,9 @@ def test_probe_never_leaves_a_test_object_or_accepts_public_reads(pilot, monkeyp
         body = client.put_object.call_args.kwargs["Body"]
         return {"Body": io.BytesIO(body[7:14] if "Range" in kwargs else body)}
     client.get_object.side_effect = read
-    get = Mock(return_value=httpx.Response(anonymous))
+    get = Mock(return_value=httpx.Response(status, content=body))
     monkeypatch.setattr(r2_pilot.httpx, "get", get)
-    if anonymous == 403:
+    if denied:
         r2_pilot.verify()
     else:
         with pytest.raises(RuntimeError, match="anonyme"):
