@@ -2,11 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 unset DATABASE_URL DATA_DIR LISEO_WAVENET_PROJECT R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+unset LISEO_PG_HOST LISEO_PG_PASSWORD LISEO_PG_PROJECT
+export LISEO_POSTGRES=0
 export MODE=local LISEO_SUPABASE_AUTH=0 VITE_LOCAL=true VITE_LOCAL_AUTH=false LISEO_R2=0 VITE_R2_PILOT=false
 api=8787
 web=5173
 host=127.0.0.1
-if [ "$#" -eq 1 ] && [[ "$1" = --auth || "$1" = --r2 || "$1" = --setup-r2 || "$1" = --check-r2 ]]; then
+if [ "$#" -eq 1 ] && [[ "$1" = --auth || "$1" = --r2 || "$1" = --setup-r2 || "$1" = --check-r2 || "$1" = --sync || "$1" = --migrate-r2 || "$1" = --check-sync ]]; then
   if [ ! -f .env.auth ]; then
     echo "Fichier commercial/.env.auth manquant. Voir README.md, section Connexion Supabase." >&2
     exit 2
@@ -37,6 +39,20 @@ if [ "$#" -eq 1 ] && [[ "$1" = --auth || "$1" = --r2 || "$1" = --setup-r2 || "$1
         export "$setting"
       done < .env.r2
       export DATA_DIR="$PWD/data/r2/$(printf '%s' "$SUPABASE_URL/$R2_ACCOUNT_ID/$R2_BUCKET" | openssl dgst -sha256 -r | cut -c1-16)"
+      if [[ "$1" = --sync || "$1" = --migrate-r2 || "$1" = --check-sync || ( "$1" = --r2 && -f "$DATA_DIR/.synced" ) ]]; then
+        if [[ ! -f .env.pg || -L .env.pg || ! -f .env.pg.crt || -L .env.pg.crt ]]; then
+          echo "Configuration PostgreSQL ou certificat Supabase manquant." >&2
+          exit 2
+        fi
+        while IFS= read -r setting; do
+          if [[ ! "$setting" =~ ^LISEO_PG_(PROJECT|HOST|PASSWORD)=[a-zA-Z0-9._-]+$ ]]; then
+            echo "Configuration .env.pg invalide." >&2
+            exit 2
+          fi
+          export "$setting"
+        done < .env.pg
+        export LISEO_POSTGRES=1
+      fi
     fi
   fi
   api=8790
@@ -44,7 +60,7 @@ if [ "$#" -eq 1 ] && [[ "$1" = --auth || "$1" = --r2 || "$1" = --setup-r2 || "$1
   host=localhost
 elif [ "$#" -ne 0 ]; then
   if [ "$#" -ne 2 ] || [[ "$1" != --wavenet && "$1" != --check-wavenet ]]; then
-    echo "Usage: ./dev [--auth | --setup-r2 | --check-r2 | --r2 | --wavenet ID_PROJET | --check-wavenet ID_PROJET]" >&2
+    echo "Usage: ./dev [--auth | --setup-r2 | --check-r2 | --r2 | --migrate-r2 | --check-sync | --sync | --wavenet ID_PROJET | --check-wavenet ID_PROJET]" >&2
     exit 2
   fi
   export LISEO_WAVENET_PROJECT="$2" PERSONAL_EDGE=0
@@ -58,12 +74,19 @@ elif [ "$#" -ne 0 ]; then
 fi
 if [ ! -x .venv/bin/python ]; then python3.11 -m venv .venv; fi
 if ! .venv/bin/python -c 'from app.main import app' >/dev/null 2>&1; then
-  (unset SESSION_SECRET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; .venv/bin/python -m pip install -r requirements.txt)
+  (unset SESSION_SECRET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY LISEO_PG_PASSWORD; .venv/bin/python -m pip install -r requirements.txt)
 fi
 if [ "${1:-}" = --setup-r2 ]; then
   exec .venv/bin/python -m app.r2_pilot configure
 elif [ "${1:-}" = --check-r2 ]; then
   exec .venv/bin/python -m app.r2_pilot check
+elif [ "${1:-}" = --migrate-r2 ]; then
+  exec .venv/bin/python -m app.sync_pilot migrate
+elif [ "${1:-}" = --check-sync ]; then
+  exec .venv/bin/python -m app.sync_pilot check
+fi
+if [ "$LISEO_POSTGRES" = 1 ]; then
+  .venv/bin/python -m app.sync_pilot start
 fi
 if [ -n "${LISEO_WAVENET_PROJECT:-}" ]; then
   .venv/bin/python -m app.adapters.google_speech
@@ -76,7 +99,7 @@ if [ "$PERSONAL_EDGE" = 1 ] && ! .venv/bin/python -c 'import edge_tts' >/dev/nul
   .venv/bin/python -m pip install -r requirements-personal.txt
 fi
 if [ ! -d web/node_modules ]; then
-  (unset SESSION_SECRET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; cd web && npm ci)
+  (unset SESSION_SECRET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY LISEO_PG_PASSWORD; cd web && npm ci)
 fi
 .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port "$api" &
 pid=$!
@@ -88,5 +111,5 @@ for i in {1..60}; do
   sleep .5
 done
 cd web
-unset SESSION_SECRET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID R2_BUCKET
+unset SESSION_SECRET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID R2_BUCKET LISEO_PG_PASSWORD LISEO_PG_PROJECT LISEO_PG_HOST LISEO_POSTGRES
 LOCAL_API=http://127.0.0.1:$api ./node_modules/.bin/vite --host "$host" --port "$web" --strictPort

@@ -13,6 +13,7 @@ from .ports import Book, Objects, Reader, Speech, Store
 
 MAX_UPLOAD = 32 * 1024 * 1024
 LEASE = 900
+PAGE_CHARACTERS = 720  # Stable Liséo folios, shared with web/src/pages.ts.
 
 
 def uid():
@@ -197,9 +198,15 @@ class Library:
         book = self.book(user, ident)
         reading = "chapter" in changes
         if reading:
+            pages = sum(max(1, (c["characters"] + PAGE_CHARACTERS - 1) // PAGE_CHARACTERS)
+                        for c in book.chapters)
             for position in [changes, *changes["bookmarks"]]:
                 chapter(book, position["chapter"])
+                if position.get("page", 1) > pages:
+                    raise Failure("invalid", "Page hors du livre.")
         updated = {**book.state, **changes}
+        if reading and "page" not in changes:
+            updated.pop("page", None)
         if updated != book.state:
             if reading:
                 book.last_read = self.clock()

@@ -45,7 +45,8 @@ def model(name, schema):
         lines.append(f"final {kind} {field};")
         args.append(f"{required}this.{field}")
         reads.append(f"{field}: {read}")
-        writes.append(f"'{key}': {field}")
+        guard = f"if ({field} != null) " if not required and kind.endswith("?") else ""
+        writes.append(f"{guard}'{key}': {field}")
     return f"""
     final class {name} {{
         {' '.join(lines)}

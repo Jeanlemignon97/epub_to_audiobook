@@ -42,7 +42,7 @@ La bêta hébergée conserve les invitations par identifiant, les codes par e-ma
 
 ## Stockage privé Cloudflare R2 sur le Mac
 
-L’essai R2 utilise Supabase pour la connexion et conserve l’index des livres, les droits et la progression sur le Mac dans `commercial/data/r2/`. Chaque combinaison projet Supabase, compte Cloudflare et compartiment dispose de son propre index. **Conservez cet index** pour retrouver les objets distants. Il n’y a pas encore de synchronisation des bibliothèques entre machines.
+Au premier démarrage, l’essai R2 conserve son index sur le Mac dans `commercial/data/r2/`. Conservez ce dossier. Après migration, les livres et les positions de lecture sont indexés dans PostgreSQL sur Supabase. L’index SQLite initial reste une sauvegarde et ne reçoit plus les nouvelles positions.
 
 1. Activez le service après avoir consulté la [tarification R2](https://developers.cloudflare.com/r2/pricing/). Créez le compartiment **liseo-pilot-eu** en classe Standard, avec la [juridiction Union européenne](https://developers.cloudflare.com/r2/reference/data-location/). Un simple choix de région ne remplace pas la juridiction.
 2. Vérifiez que l’adresse publique `r2.dev` est désactivée et qu’aucun domaine personnalisé ou Worker public ne donne accès au compartiment. Aucun accès direct depuis le navigateur ni règle CORS ne sont nécessaires.
@@ -51,6 +51,18 @@ L’essai R2 utilise Supabase pour la connexion et conserve l’index des livres
 5. Si `--auth` est en cours, arrêtez-le avant de lancer `./commercial/dev --r2` sur [la même adresse](http://localhost:3000/). Vérifiez la mention **Stockage privé R2 en Europe**. Utilisez **Essayer avec « La traversée »** pour le premier essai.
 
 Seuls les nouveaux imports dans ce mode écrivent dans R2. Le service conserve le texte extrait, la couverture éventuelle, les extraits audio et les chapitres MP3 sous des identifiants opaques. L’EPUB original reste chez le lecteur. Les paiements sont simulés et les voix de cet essai sont locales. Pour revenir à la bibliothèque du Mac, arrêtez le pilote et relancez `./commercial/dev --auth`. Aucune copie ni suppression automatique entre les deux bibliothèques.
+
+## Pilote synchronisé sur Supabase
+
+Sur la machine configurée, lancez `./commercial/dev --sync` puis ouvrez [Liséo](http://localhost:3000/). Le compte, les titres, le sommaire, les références aux objets R2, les positions de lecture, les signets, les favoris et les préférences sont dans le schéma privé `liseo_pilot`. Les fichiers restent dans R2. Les clients lisent via FastAPI. Pour reprendre sur un autre client autorisé, mettez la lecture en pause et rouvrez le livre. Deux lecteurs actifs en même temps peuvent écraser leurs positions respectives. Ce serveur écoute uniquement sur le Mac. La consultation directe depuis un téléphone demandera une API et un site HTTPS déployés.
+
+### Initialisation sur un projet de développement
+
+1. Appliquez les migrations de la bêta, puis générez le SQL du pilote avec `python3 commercial/supabase/pilot/schema.py`. Vérifiez les noms et exécutez le résultat dans une seule transaction sur le projet Supabase attendu. Le rôle dédié n’a initialement aucun droit de connexion. Réservez ce schéma à un seul compartiment pilote.
+2. Activez le login de `liseo_pilot_api` avec un secret aléatoire encodé en base64url sans remplissage de 32 à 100 caractères. Préférez un vérificateur SCRAM au mot de passe en clair dans les requêtes. Le rôle utilise les politiques du pilote. Ne lui accordez aucun accès aux tables commerciales ni le droit de contourner RLS.
+3. Enregistrez `LISEO_PG_PASSWORD`, `LISEO_PG_HOST` et `LISEO_PG_PROJECT` dans `commercial/.env.pg`, une affectation par ligne, sans guillemets, permissions 600. Utilisez la référence du projet Auth et l’hôte du pooler Supabase de Paris en mode session sur le port 5432. Enregistrez le [certificat racine de Supabase](https://supabase.com/docs/guides/platform/ssl-enforcement) dans `commercial/.env.pg.crt`. Le serveur exige la vérification TLS du certificat et du nom d’hôte.
+4. Testez `./commercial/dev --check-sync`. Si un index R2 local existe, attendez la fin des conversions, arrêtez l’API du pilote puis lancez `./commercial/dev --migrate-r2`. La transaction relit les lignes après copie. Elle refuse une destination différente et conserve les fichiers SQLite et R2. Le marqueur privé `.synced` permet à `--r2` de continuer à utiliser PostgreSQL. Sans index local, utilisez directement `--sync`.
+5. Les versions personnelles et WaveNet gardent leurs propres bibliothèques. La synchronisation du pilote ne les importe pas.
 
 La bêta hébergée utilise un compartiment et des identifiants distincts. Voir la configuration plus bas.
 

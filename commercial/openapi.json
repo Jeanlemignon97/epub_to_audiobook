@@ -116,6 +116,18 @@
             "title": "Chapter",
             "type": "integer"
           },
+          "page": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
           "position": {
             "minimum": 0.0,
             "title": "Position",
@@ -356,6 +368,18 @@
             "title": "Chapter",
             "type": "integer"
           },
+          "page": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
           "position": {
             "minimum": 0.0,
             "title": "Position",
@@ -527,6 +551,18 @@
           "favorite": {
             "title": "Favorite",
             "type": "boolean"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
           },
           "position": {
             "minimum": 0.0,

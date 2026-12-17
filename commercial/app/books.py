@@ -34,6 +34,9 @@ class Preferences(BaseModel):
 class Bookmark(BaseModel):
     chapter: int = Field(ge=0)
     position: float = Field(ge=0, allow_inf_nan=False)
+    # A pinned text page can be in a different chapter from the audio.
+    # Missing means follow playback, including for bookmarks made before pagination.
+    page: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
 
 
 class Reading(Bookmark):

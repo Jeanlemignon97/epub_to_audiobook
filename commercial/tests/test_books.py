@@ -51,6 +51,20 @@ def available(c):
     return c.get(API + "/account").json()["available"]
 
 
+def test_pinned_page_preserves_the_audio_point_and_survives_reload(client):
+    book = upload(client)
+    point = dict(chapter=0, position=2.5, page=2)
+    reading = {**point, "bookmarks": [point]}
+    assert client.put(book + "/reading", json=reading).status_code == 200
+    expected = {**reading, "favorite": False}
+    assert client.get(LIB).json()[0]["state"] == expected
+    for bad in [{"page": 3}, {"page": 0}, {"bookmarks": [{**point, "page": 3}]}]:
+        assert client.put(book + "/reading", json={**reading, **bad}).status_code in (400, 422)
+        assert client.get(LIB).json()[0]["state"] == expected
+    resume = client.put(book + "/reading", json={**reading, "page": None}).json()["state"]
+    assert "page" not in resume and resume["bookmarks"] == [point]
+
+
 def test_order_resume_dedup_range_state(client):
     c = client
     book = upload(c)

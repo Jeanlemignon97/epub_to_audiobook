@@ -1,11 +1,12 @@
 """Private service tables. All mutations that affect one reader lock that account first."""
 import os
+import re
 import time
 from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import JSON, BigInteger, ForeignKey, Index, String, create_engine, event, inspect, select, text, update
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 
@@ -22,7 +23,40 @@ if MODE not in {"local", "cloud"}:
     raise RuntimeError("MODE must be local or cloud")
 
 
+def _pilot_engine():
+    """The loopback API can access only its dedicated Supabase schema."""
+    project = os.getenv("LISEO_PG_PROJECT", "")
+    host = os.getenv("LISEO_PG_HOST", "")
+    password = os.getenv("LISEO_PG_PASSWORD", "")
+    if not (
+        MODE == "local" and not os.getenv("DATABASE_URL")
+        and os.getenv("LISEO_SUPABASE_AUTH") == os.getenv("LISEO_R2") == "1"
+        and os.getenv("R2_BUCKET") == "liseo-pilot-eu"
+        and re.fullmatch(r"[a-z0-9]{20}", project)
+        and os.getenv("SUPABASE_URL") == f"https://{project}.supabase.co"
+        and re.fullmatch(r"aws-\d+-eu-west-3\.pooler\.supabase\.com", host)
+        and re.fullmatch(r"[a-zA-Z0-9_-]{32,100}", password)
+    ):
+        raise RuntimeError("Configuration PostgreSQL du pilote invalide")
+    dsn = URL.create("postgresql+psycopg", username=f"liseo_pilot_api.{project}",
+                     password=password, host=host, port=5432, database="postgres")
+    engine = create_engine(dsn, pool_pre_ping=True, pool_size=4, max_overflow=1,
+                           pool_timeout=12, pool_recycle=900, hide_parameters=True,
+                           connect_args={"prepare_threshold": None, "sslmode": "verify-full",
+                                         "sslrootcert": str(Path(__file__).resolve().parents[1] / ".env.pg.crt"), "connect_timeout": 8})
+
+    @event.listens_for(engine, "begin")
+    def private_path(conn):
+        conn.exec_driver_sql("SET LOCAL search_path TO liseo_pilot")
+
+    return engine
+
+
 def _engine():
+    if os.getenv("LISEO_POSTGRES", "0") not in {"0", "1"}:
+        raise RuntimeError("LISEO_POSTGRES doit valoir 0 ou 1")
+    if os.getenv("LISEO_POSTGRES") == "1":
+        return _pilot_engine()
     url = os.getenv("DATABASE_URL")
     if MODE == "cloud":
         if not url or make_url(url).get_backend_name() not in ("postgresql", "postgres"):
@@ -190,7 +224,7 @@ def lock_account(db: Session, uid: str) -> Account:
 
 
 def init_db():
-    if MODE == "local":
+    if engine.dialect.name == "sqlite":
         Base.metadata.create_all(engine)
         # Existing personal libraries predate the optional Azure balance.
         with engine.begin() as conn:
@@ -203,12 +237,19 @@ def init_db():
     else:
         # Migrations, including RLS and revokes, must be applied before startup.
         with engine.connect() as conn:
+            schema = "liseo_pilot" if MODE == "local" else "public"
+            if MODE == "local" and not conn.scalar(text("""
+                SELECT current_user = 'liseo_pilot_api' AND current_schema() = 'liseo_pilot'
+                AND NOT has_table_privilege(current_user, 'public.books', 'SELECT')
+                AND NOT (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user)
+            """)):
+                raise RuntimeError("Rôle PostgreSQL ou schéma du pilote invalide")
             private = set(conn.scalars(text("""
                 SELECT relname FROM pg_class
-                WHERE relnamespace = 'public'::regnamespace AND relrowsecurity
+                WHERE relnamespace = to_regnamespace(:schema) AND relrowsecurity
                 AND NOT has_table_privilege('authenticated', oid, 'SELECT,INSERT,UPDATE,DELETE')
                 AND NOT has_table_privilege('anon', oid, 'SELECT,INSERT,UPDATE,DELETE')
-            """)))
+            """), {"schema": schema}))
             if set(Base.metadata.tables) - private:
                 raise RuntimeError("Missing or exposed private tables. Apply Supabase migrations.")
             for table in Base.metadata.sorted_tables:

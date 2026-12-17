@@ -356,6 +356,8 @@ export interface components {
         Bookmark: {
             /** Chapter */
             chapter: number;
+            /** Page */
+            page?: number | null;
             /** Position */
             position: number;
         };
@@ -447,6 +449,8 @@ export interface components {
             bookmarks: components["schemas"]["Bookmark"][];
             /** Chapter */
             chapter: number;
+            /** Page */
+            page?: number | null;
             /** Position */
             position: number;
         };
@@ -512,6 +516,8 @@ export interface components {
             chapter: number;
             /** Favorite */
             favorite: boolean;
+            /** Page */
+            page?: number | null;
             /** Position */
             position: number;
         };
