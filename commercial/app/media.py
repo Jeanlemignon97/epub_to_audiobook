@@ -15,12 +15,13 @@ import imageio_ffmpeg
 
 from . import personal
 from .adapters import google_speech
+from .adapters.audio_timing import pauses
 from .core.errors import Failure, LeaseLost
 from .narration.domain import AZURE, AZURE_IDS, WAVENET
 from .narration.progress import Progress, track_parts
 from .epub_reader import parse_epub
 
-__all__ = ["parse_epub", "voices", "synthesize", "duration", "validate_config"]
+__all__ = ["parse_epub", "voices", "synthesize", "duration", "pauses", "validate_config"]
 
 _MAC = sys.platform == "darwin"
 _SYSTEM = {"local-fr": ("Thomas", "fr"), "local-en": ("Samantha", "en-us")}

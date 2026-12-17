@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,13 +6,17 @@ import {
   Play,
   BookOpen,
 } from "lucide-react";
-import { message, request, type Book, type Prefs } from "./api";
-import { paginate, type Leaf, type pagination } from "./pages";
+import { type Book, type Prefs } from "./api";
+import type { useChapter } from "./useChapter";
+import type { Passage } from "./sync";
+import { paginate, type Leaf, type Part, type pagination } from "./pages";
 import { Button } from "./ui/button";
 import { Notice } from "./ui/parts";
 
 type Props = {
   book: Book;
+  content: ReturnType<typeof useChapter>;
+  highlight?: Passage;
   pages: ReturnType<typeof pagination>;
   anchor: number;
   turn: (n: number | null) => void;
@@ -23,8 +27,31 @@ type Props = {
   hasAudio: boolean;
 };
 
+function marked(part: Part, range?: Passage) {
+  if (
+    !range ||
+    part.start >= range.to ||
+    part.start + part.text.length <= range.from
+  )
+    return part.text;
+  const chars = Array.from(part.text);
+  const a = Math.max(0, range.from - part.start),
+    b = range.to - part.start;
+  const value = chars.slice(a, b).join("");
+  if (!value.trim()) return part.text;
+  return (
+    <>
+      {chars.slice(0, a).join("")}
+      <mark className="spoken">{value}</mark>
+      {chars.slice(b).join("")}
+    </>
+  );
+}
+
 export function PageView({
   book,
+  content,
+  highlight,
   pages,
   anchor,
   turn,
@@ -37,13 +64,7 @@ export function PageView({
   const i = pages.locate(anchor),
     chapter = book.chapters[i],
     first = pages.entries[i].first;
-  const url = "/books/" + book.id + "/chapters/" + i + "/text";
-  const [result, set] = useState<{
-    url: string;
-    text?: string;
-    error?: string;
-  }>();
-  const [attempt, retry] = useState(0);
+  const { url, current, retry } = content;
   const frame = useRef<HTMLDivElement>(null),
     area = useRef<HTMLDivElement>(null);
   const [layout, draw] = useState<{
@@ -51,19 +72,6 @@ export function PageView({
     columns: number;
     leaves: Leaf[];
   }>();
-  useEffect(() => {
-    const c = new AbortController();
-    set(undefined);
-    request<{ text: string }>(url, "GET", undefined, c.signal)
-      .then(({ text }) => {
-        if (!c.signal.aborted) set({ url, text });
-      })
-      .catch((e) => {
-        if (!c.signal.aborted) set({ url, error: message(e) });
-      });
-    return () => c.abort();
-  }, [url, attempt]);
-  const current = result?.url === url ? result : undefined;
   // The API returns fresh chapter objects on every progress save.
   // Stable primitive dependencies avoid remeasuring a long chapter during playback.
   const markers = JSON.stringify(chapter.print_pages ?? []);
@@ -215,9 +223,12 @@ export function PageView({
                 </div>
                 <div className="leaf-space" ref={side === 0 ? area : undefined}>
                   <div className="leaf-copy">
-                    {leaf?.parts.map(({ kind: Tag, text }, j) => (
-                      <Tag key={j}>{text}</Tag>
-                    ))}
+                    {leaf?.parts.map((part) => {
+                      const Tag = part.kind;
+                      return (
+                        <Tag key={part.start}>{marked(part, highlight)}</Tag>
+                      );
+                    })}
                   </div>
                 </div>
                 <div className="leaf-foot">
@@ -235,7 +246,7 @@ export function PageView({
               {current?.error ? (
                 <>
                   <Notice error={current.error} />
-                  <Button variant="quiet" onClick={() => retry((n) => n + 1)}>
+                  <Button variant="quiet" onClick={retry}>
                     Recharger le texte
                   </Button>
                 </>
@@ -280,7 +291,13 @@ export function PageView({
           <Button
             variant="ghost"
             aria-pressed={follow}
-            title="Suivi estimé selon la durée du chapitre"
+            title={
+              current?.timeline?.method === "words"
+                ? "Suivi des phrases et des mots de l’enregistrement"
+                : current?.timeline?.method === "pauses"
+                  ? "Suivi des phrases estimé à partir des pauses"
+                  : "Suivi estimé selon la durée du chapitre"
+            }
             onClick={() => turn(follow ? anchor : null)}
           >
             <AudioLines />

@@ -231,6 +231,27 @@
         "title": "Convert",
         "type": "object"
       },
+      "Cue": {
+        "description": "Chapter-relative Unicode position and elapsed media milliseconds.",
+        "properties": {
+          "ms": {
+            "minimum": 0.0,
+            "title": "Ms",
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "offset",
+          "ms"
+        ],
+        "title": "Cue",
+        "type": "object"
+      },
       "Favorite": {
         "properties": {
           "favorite": {
@@ -744,12 +765,56 @@
           "text": {
             "title": "Text",
             "type": "string"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timeline"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "text"
         ],
         "title": "Text",
+        "type": "object"
+      },
+      "Timeline": {
+        "properties": {
+          "method": {
+            "enum": [
+              "words",
+              "pauses",
+              "estimated"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/Cue"
+            },
+            "title": "Sentences",
+            "type": "array"
+          },
+          "words": {
+            "items": {
+              "$ref": "#/components/schemas/Cue"
+            },
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "method",
+          "sentences",
+          "words"
+        ],
+        "title": "Timeline",
         "type": "object"
       },
       "TopUp": {

@@ -1,4 +1,7 @@
 import { PageView } from "./PageView";
+import { useChapter } from "./useChapter";
+import { passage, secondsAt } from "./sync";
+import { useSleepTimer } from "./useSleepTimer";
 import { pagination } from "./pages";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -71,8 +74,11 @@ export function Reader({
     playingNext = useRef(false),
     dirty = useRef(false);
   const [playing, play] = useState(false),
-    [error, fail] = useState(""),
-    [sleep, timer] = useState(0);
+    [error, fail] = useState("");
+  const sleep = useSleepTimer(() => {
+    playingNext.current = false;
+    ref.current?.pause();
+  });
   const index = state.chapter,
     track = chapters[index],
     duration = Math.max(track.duration, 0);
@@ -94,8 +100,18 @@ export function Reader({
     });
   }
   const pinned = pages.pinned(state);
-  const anchor = pinned ?? pages.at(index, state.position);
-  const visible = pages.locate(anchor);
+  const visible = pinned == null ? index : pages.locate(pinned);
+  const content = useChapter(path + "/chapters/" + visible + "/text");
+  const timeline = content.current?.timeline;
+  const active =
+    pinned == null && track.ready
+      ? passage(timeline, state.position, track.characters, duration)
+      : undefined;
+  const anchor =
+    pinned ??
+    (active
+      ? pages.entries[index].first + active.cursor
+      : pages.at(index, state.position));
   function jump(
     chapter: number,
     position = 0,
@@ -139,22 +155,34 @@ export function Reader({
   useEffect(() => {
     if (ref.current) ref.current.playbackRate = prefs.speed;
   }, [prefs.speed, index]);
+  // The browser's timeupdate event may be too infrequent at 2×.
+  // Read the media clock without advancing it while paused or buffering.
   useEffect(() => {
-    if (!sleep) return;
-    const end = Date.now() + sleep * 60000;
+    if (!playing || !timeline || pinned != null || only) return;
+    const el = ref.current;
+    if (!el) return;
     const check = () => {
-      if (Date.now() >= end) {
-        ref.current?.pause();
-        timer(0);
-      }
+      if (
+        el.paused ||
+        el.seeking ||
+        el.readyState < 2 ||
+        latest.current.chapter !== index
+      )
+        return;
+      const pos = el.currentTime;
+      const now = passage(timeline, pos, track.characters, duration);
+      const old = passage(
+        timeline,
+        latest.current.position,
+        track.characters,
+        duration,
+      );
+      if (now?.from !== old?.from || now?.cursor !== old?.cursor)
+        update({ position: pos });
     };
-    const timeout = setTimeout(check, sleep * 60000);
-    document.addEventListener("visibilitychange", check);
-    return () => {
-      clearTimeout(timeout);
-      document.removeEventListener("visibilitychange", check);
-    };
-  }, [sleep]);
+    const timer = window.setInterval(check, 60);
+    return () => window.clearInterval(timer);
+  }, [playing, timeline, index, only, pinned, duration, track.characters]);
   function bookmark() {
     const { chapter, position, bookmarks } = state;
     if (
@@ -191,10 +219,12 @@ export function Reader({
   }
   function listen() {
     const { first } = pages.entries[visible];
-    const seconds =
-      (chapters[visible].duration *
-        (anchor === first ? 0 : anchor - first + 0.5)) /
-      Math.max(1, chapters[visible].characters);
+    const seconds = secondsAt(
+      timeline,
+      anchor - first,
+      chapters[visible].characters,
+      chapters[visible].duration,
+    );
     jump(visible, seconds, true);
     if (visible === index) start();
   }
@@ -303,6 +333,8 @@ export function Reader({
         </div>
       </div>
       <PageView
+        content={content}
+        highlight={only ? undefined : active}
         book={book}
         prefs={prefs}
         anchor={anchor}
@@ -436,10 +468,21 @@ export function Reader({
                 </select>
               </label>
               <label>
-                Minuterie
+                <span className="sleep-label">
+                  Minuterie
+                  {sleep.minutes > 0 && (
+                    <span
+                      role="timer"
+                      aria-label="Temps restant avant la pause"
+                    >
+                      {clock(sleep.remaining)}
+                    </span>
+                  )}
+                </span>
                 <select
-                  value={sleep}
-                  onChange={(e) => timer(Number(e.target.value))}
+                  aria-label="Minuterie"
+                  value={sleep.minutes}
+                  onChange={(e) => sleep.set(Number(e.target.value))}
                 >
                   {[0, 5, 10, 15, 30, 45, 60].map((n) => (
                     <option key={n} value={n}>

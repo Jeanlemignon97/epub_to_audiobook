@@ -9,6 +9,7 @@ from ..narration.domain import AZURE_IDS, count_preview
 from .errors import Failure
 from .receipts import claim
 from .ledger import Ledger
+from .timing import estimate
 from .ports import Book, Objects, Reader, Speech, Store
 
 MAX_UPLOAD = 32 * 1024 * 1024
@@ -233,8 +234,12 @@ class Library:
     def text(self, user, ident, index):
         self.active(user)
         book = self.book(user, ident)
-        chapter(book, index)
-        return self.objects.texts(prefix(book))[index]
+        part = chapter(book, index)
+        text = self.objects.texts(prefix(book))[index]
+        if not part["ready"]:
+            return {"text": text}
+        timeline = part.get("timeline") or estimate(text, part["duration"])
+        return {"text": text, "timeline": timeline}
 
     def cover(self, user, ident):
         self.active(user)

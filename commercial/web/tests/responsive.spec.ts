@@ -698,3 +698,180 @@ test("Références réelles, chargement, erreur, nouvelle tentative et texte vid
   await expect(page.getByText("Aucun texte dans cette section.")).toBeVisible();
   await expect(page.getByLabel("Page suivante")).toBeDisabled();
 });
+
+// Real media element, no remote or billed audio. A silent PCM recording lets
+// the browser exercise playback, seeking and actual pause events.
+function silence(seconds: number) {
+  const rate = 8000,
+    bytes = seconds * rate * 2,
+    b = Buffer.alloc(44 + bytes);
+  b.write("RIFF");
+  b.writeUInt32LE(36 + bytes, 4);
+  b.write("WAVEfmt ", 8);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write("data", 36);
+  b.writeUInt32LE(bytes, 40);
+  return b;
+}
+
+async function timedReader(page: Page) {
+  (
+    await mock(page, {
+      ...account,
+      prefs: { speed: 1, theme: "dark", font: 18 },
+    })
+  )();
+  const lines = [
+    "La mer 🌊. ",
+    "La lumière du phare guide les marins. ",
+    "Les vagues et le vent ".repeat(135) + "retombent. ",
+    "Enfin le port !",
+  ];
+  const text = lines.join("");
+  const length = Array.from(text).length;
+  const offset = (i: number) => Array.from(lines.slice(0, i).join("")).length;
+  const timeline = {
+    method: "words",
+    sentences: lines.map((_, i) => ({
+      offset: offset(i),
+      ms: [0, 2000, 3800, 29000][i],
+    })),
+    words: [
+      { offset: offset(2) + 7, ms: 4100 },
+      { offset: offset(2) + 2680, ms: 24500 },
+    ],
+  };
+  const item = {
+    ...book,
+    chapters: [{ ...book.chapters[0], characters: length, duration: 32 }],
+  };
+  await page.route("**/books", (r) => r.fulfill({ json: [item] }));
+  await page.route("**/text", (r) => r.fulfill({ json: { text, timeline } }));
+  await page.route("**/reading", (r) =>
+    r.fulfill({
+      json: {
+        ...item,
+        state: { ...item.state, ...r.request().postDataJSON() },
+      },
+    }),
+  );
+  await page.route("**/preferences", (r) =>
+    r.fulfill({ json: r.request().postDataJSON() }),
+  );
+  const audio = silence(32);
+  await page.route("**/audio", (r) => {
+    const range = r
+      .request()
+      .headers()
+      .range?.match(/bytes=(\d+)-(\d*)/);
+    if (!range) return r.fulfill({ body: audio, contentType: "audio/wav" });
+    const a = Number(range[1]),
+      b = range[2]
+        ? Math.min(Number(range[2]), audio.length - 1)
+        : audio.length - 1;
+    return r.fulfill({
+      status: 206,
+      contentType: "audio/wav",
+      headers: {
+        "Content-Range": "bytes " + a + "-" + b + "/" + audio.length,
+        "Accept-Ranges": "bytes",
+      },
+      body: audio.subarray(a, b + 1),
+    });
+  });
+  await page.goto("/#reader/a");
+  const mark = page.locator("mark.spoken:visible");
+  await expect(mark.first()).toHaveText("La mer 🌊.");
+  const audioTag = page.locator("audio");
+  await expect
+    .poll(() => audioTag.evaluate((a: HTMLAudioElement) => a.readyState))
+    .toBeGreaterThan(0);
+  return { mark, audioTag };
+}
+
+test("Suivi de la voix, feuilletage manuel et retour au passage en cours", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { mark, audioTag } = await timedReader(page);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const seek = async (s: number) =>
+    audioTag.evaluate((a: HTMLAudioElement, x) => {
+      a.currentTime = x;
+    }, s);
+  await seek(2.2);
+  await expect(mark).toHaveText("La lumière du phare guide les marins.");
+  await seek(4.2);
+  await expect(mark.first()).toContainText("Les vagues");
+  const status = page.locator(".reading-progress");
+  await expect(status).toContainText("0 %");
+  await seek(24.6);
+  await expect(status).not.toContainText("· 0 %");
+  await expect(mark.first()).toContainText("vagues");
+  await seek(30);
+  await expect(mark).toHaveText("Enfin le port !");
+  await button("Page précédente").click();
+  await expect(mark).toHaveCount(0);
+  await seek(2.5);
+  await expect(mark).toHaveCount(0);
+  await button("Suivre l’audio").click();
+  await expect(mark).toHaveText("La lumière du phare guide les marins.");
+  await button("Livre seul").click();
+  await expect(mark).toHaveCount(0);
+  await button("Avec audio").click();
+  await button("Suivre l’audio").click();
+  await button("Agrandir le texte").click();
+  await page.getByLabel("Minuterie", { exact: true }).selectOption("60");
+  for (const scale of [1, 1.3])
+    for (const [w, h] of sizes) {
+      await check(page, w, h, scale);
+      await expect(mark.first()).toContainText("La lumière");
+      await expect(page.getByRole("timer")).toBeVisible();
+      await expect
+        .poll(() =>
+          page
+            .locator(".leaf-space:visible")
+            .evaluateAll((els) =>
+              els.every((e) => e.scrollHeight <= e.clientHeight + 1),
+            ),
+        )
+        .toBe(true);
+    }
+});
+
+test("Minuterie en temps réel, changement, annulation et arrêt à zéro", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { audioTag } = await timedReader(page);
+  const menu = page.getByLabel("Minuterie", { exact: true }),
+    timer = page.getByRole("timer");
+  await menu.selectOption("5");
+  await expect(timer).toHaveText("05:00");
+  await page.getByLabel("Vitesse").selectOption("2");
+  await page.clock.fastForward(3500);
+  await expect(timer).toHaveText(/04:5[67]/);
+  await menu.selectOption("15");
+  await expect(timer).toHaveText("15:00");
+  await menu.selectOption("0");
+  await page.clock.fastForward(910000);
+  await expect(timer).toHaveCount(0);
+  await menu.selectOption("5");
+  await page.getByRole("button", { name: "Lecture", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Pause", exact: true }),
+  ).toBeVisible();
+  await page.clock.fastForward(301000);
+  await expect(menu).toHaveValue("0");
+  await expect(timer).toHaveCount(0);
+  await expect
+    .poll(() => audioTag.evaluate((a: HTMLAudioElement) => a.paused))
+    .toBe(true);
+});

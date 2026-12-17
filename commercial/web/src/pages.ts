@@ -70,7 +70,7 @@ export function pagination(chapters: Chapters) {
   return { total, entries, at, pinned, locate, reference };
 }
 
-export type Part = { text: string; kind: "p" | "h2" | "h3" };
+export type Part = { start: number; text: string; kind: "p" | "h2" | "h3" };
 export type Leaf = { start: number; parts: Part[]; print?: string };
 const simplify = (s: string) =>
   s.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
@@ -92,20 +92,18 @@ export function chapterParts(text: string, title: string) {
   const chars = Array.from(text);
   function slice(from: number, to: number) {
     const result: Part[] = [];
-    const blocks = chars
-      .slice(from, to)
-      .join("")
-      .split(/\n+/)
-      .filter((p) => p.trim());
-    blocks.forEach((value, i) => {
-      const kind =
-        from < headingEnd && (i === 0 || (two && from === 0 && i === 1))
-          ? two && i === 0 && from === 0
-            ? "h3"
-            : "h2"
-          : "p";
-      result.push({ kind, text: value });
-    });
+    // Keep offsets in code points, including skipped paragraph breaks.
+    const blocks = chars.slice(from, to).join("").split("\n");
+    let start = from;
+    for (const value of blocks) {
+      const size = Array.from(value).length;
+      if (value.trim()) {
+        const kind =
+          start < headingEnd ? (two && start === 0 ? "h3" : "h2") : "p";
+        result.push({ kind, text: value, start });
+      }
+      start += size + 1;
+    }
     return result;
   }
   return { chars, slice };

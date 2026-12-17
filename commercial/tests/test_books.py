@@ -684,3 +684,37 @@ def test_reimport_upgrades_legacy_book_only_if_retained_text_matches(client, mon
         shelf = client.get(LIB).json()
         assert len(shelf) == 1
         assert shelf[0]["chapters"][0].get("print_pages") == (labels if matches else None)
+
+
+def test_timeline_only_in_authorized_chapter_text_and_replaced_on_voice_change(client, monkeypatch):
+    from app.align_local import enrich
+    text = "La mer est calme. Le jour se lève."
+    monkeypatch.setattr(media, "parse_epub", lambda _: dict(
+        title="Livre", author="Auteur", cover=None, chapters=[dict(title="Port", text=text)]))
+    path = upload(client)
+    url = path + "/chapters/0/text"
+    assert client.get(url).json() == {"text": text}
+    monkeypatch.setattr(media, "pauses", lambda _: [(5110, 390)])
+    assert client.post(path + "/convert", json={**ORDER, "end": 0}).status_code == 200
+    assert composition.worker().run()
+    assert "timeline" not in client.get(path).json()["chapters"][0]
+    content = client.get(url).json()
+    assert content["timeline"]["method"] == "pauses"
+    assert content["timeline"]["sentences"][1] == dict(offset=18, ms=5110)
+    quota = available(client)
+    ident = path.split("/")[-1]
+    audio = client.get(path + "/chapters/0/audio").content
+    words = [dict(word=w, start=i*1.25) for i, w in enumerate(text.split())]
+    recognize = Mock(return_value=words)
+    assert enrich(ident, 0, recognize)[0] == 2
+    assert enrich(ident, 0, recognize) is None
+    recognize.assert_called_once_with(audio, "fr")
+    assert client.get(url).json()["timeline"]["method"] == "words"
+    assert client.get(path + "/chapters/0/audio").content == audio
+    assert available(client) == quota
+    monkeypatch.setattr(media, "pauses", Mock(side_effect=RuntimeError()))
+    assert client.post(path + "/convert", json=dict(voice="local-en", start=0, end=0)).status_code == 200
+    assert composition.worker().run()
+    assert client.get(path).json()["status"] == "ready"
+    assert client.get(url).json()["timeline"]["method"] == "estimated"
+    assert available(client) == quota - len(text)

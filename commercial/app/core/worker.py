@@ -8,6 +8,7 @@ from ..narration.domain import AZURE_IDS
 from ..narration.progress import estimate
 from .errors import Failure, LeaseLost
 from .ledger import Ledger
+from .timing import by_pause
 from .library import LEASE, prefix, uid
 from .ports import Factory, Objects, Speech
 
@@ -61,7 +62,7 @@ class Worker:
         ledger.notify(user, "incident" if error else "ready", job.id)
         store.remove_job(job)
 
-    def chapter_done(self, claim, index, audio, duration, started, previous):
+    def chapter_done(self, claim, index, audio, duration, started, previous, timeline=None):
         filename = uid() + ".mp3"
         key = f"{claim.user_id}/{claim.book_id}/{filename}"
         with self.factory() as store:
@@ -85,7 +86,7 @@ class Worker:
                 store.stage(prefix(book) + old["file"], self.clock())
             chapters = list(book.chapters)
             chapters[index] = dict(old, ready=True, file=filename, size=len(audio),
-                                   duration=duration, voice=book.voice)
+                                   duration=duration, voice=book.voice, timeline=timeline)
             book.chapters = chapters
             book.size += len(audio) - old.get("size", 0)
             store.publish(key, self.clock())
@@ -131,7 +132,14 @@ class Worker:
             for index in claim.pending:
                 data = self.speech.synthesize(texts[index], book.voice,
                                               on_progress=partial(self.progress, claim, index, started))
-                if not self.chapter_done(claim, index, data, self.speech.duration(data), started, claim.used):
+                duration = self.speech.duration(data)
+                try:
+                    timeline = by_pause(texts[index], duration, self.speech.pauses(data))
+                except Exception:
+                    # Optional analysis must never cause a paid synthesis to be retried.
+                    log.warning("Chapter timings unavailable, using estimated positions")
+                    timeline = None
+                if not self.chapter_done(claim, index, data, duration, started, claim.used, timeline):
                     break
         except LeaseLost:
             pass

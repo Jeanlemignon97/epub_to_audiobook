@@ -1,3 +1,4 @@
+import { passage, secondsAt } from "../src/sync";
 import { test, expect } from "@playwright/test";
 import { chapterParts, pagination } from "../src/pages";
 test("Positions Unicode, anciens signets et références de l’édition", () => {
@@ -30,4 +31,36 @@ test("Positions Unicode, anciens signets et références de l’édition", () =>
   const parts = slice(0, chars.length);
   expect(parts.slice(0, 3).map((p) => p.kind)).toEqual(["h3", "h2", "p"]);
   expect(parts.map((p) => p.text).join("\n\n")).toBe(body);
+});
+
+test("Le curseur respecte les repères audio, même en revenant en arrière", () => {
+  const data = {
+    method: "words" as const,
+    sentences: [
+      { offset: 0, ms: 0 },
+      { offset: 120, ms: 1800 },
+    ],
+    words: [
+      { offset: 80, ms: 900 },
+      { offset: 90, ms: 1550 },
+      { offset: 124, ms: 1860 },
+    ],
+  };
+  expect(passage(data, 0.91, 180, 4)).toMatchObject({
+    from: 0,
+    to: 120,
+    cursor: 80,
+  });
+  expect(passage(data, 1.8, 180, 4)).toEqual({
+    from: 120,
+    to: 180,
+    cursor: 120,
+  });
+  expect(passage(data, 1.6, 180, 4)?.cursor).toBe(90);
+  expect(secondsAt(data, 120, 180, 4)).toBe(1.8);
+  expect(secondsAt(data, 90, 180, 4)).toBe(1.55);
+  expect(secondsAt(data, 86, 180, 4)).toBe(1.55);
+  expect(passage(data, 0.45, 180, 4)?.cursor).toBe(40);
+  expect(passage({ ...data, words: [] }, 0.9, 180, 4)?.cursor).toBe(60);
+  expect(passage(null, 0, 180, 4)).toBeUndefined();
 });

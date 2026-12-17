@@ -958,3 +958,31 @@ select {
     margin-block: 0.3rem 0.42rem;
   }
 }
+
+/* Ink and line metrics stay identical to the hidden pagination probe. */
+.leaf-copy .spoken {
+  background: #ffe29a;
+  color: #271d0b;
+  border-radius: 0.16em;
+  box-shadow: inset 0 -0.07em #c88726;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.sleep-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem 0.55rem;
+}
+.sleep-label [role="timer"] {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  font-weight: 700;
+}
+@media (forced-colors: active) {
+  .leaf-copy .spoken {
+    text-decoration: underline double;
+  }
+}

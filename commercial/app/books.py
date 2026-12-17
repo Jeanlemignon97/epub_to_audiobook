@@ -100,8 +100,21 @@ class Book(BaseModel):
     state: State
 
 
+class Cue(BaseModel):
+    """Chapter-relative Unicode position and elapsed media milliseconds."""
+    offset: int = Field(ge=0)
+    ms: int = Field(ge=0)
+
+
+class Timeline(BaseModel):
+    method: Literal["words", "pauses", "estimated"]
+    sentences: list[Cue]
+    words: list[Cue]
+
+
 class Text(BaseModel):
     text: str
+    timeline: Timeline | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def _binary(mime):
@@ -159,7 +172,7 @@ def save_reading(id: str, data: Reading, books: Books, user: Reader) -> Book:
 
 @router.get("/books/{id}/chapters/{index}/text")
 def text(id: str, index: int, books: Books, user: Reader) -> Text:
-    return Text(text=books.text(user, id, index))
+    return Text(**books.text(user, id, index))
 
 
 @router.get("/books/{id}/cover", response_class=Response, responses={200: _binary("image/jpeg")})

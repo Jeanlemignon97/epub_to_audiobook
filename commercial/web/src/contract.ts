@@ -387,6 +387,16 @@ export interface components {
             /** Voice */
             voice: string;
         };
+        /**
+         * Cue
+         * @description Chapter-relative Unicode position and elapsed media milliseconds.
+         */
+        Cue: {
+            /** Ms */
+            ms: number;
+            /** Offset */
+            offset: number;
+        };
         /** Favorite */
         Favorite: {
             /** Favorite */
@@ -577,6 +587,19 @@ export interface components {
         Text: {
             /** Text */
             text: string;
+            timeline?: components["schemas"]["Timeline"] | null;
+        };
+        /** Timeline */
+        Timeline: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "words" | "pauses" | "estimated";
+            /** Sentences */
+            sentences: components["schemas"]["Cue"][];
+            /** Words */
+            words: components["schemas"]["Cue"][];
         };
         /** TopUp */
         TopUp: {

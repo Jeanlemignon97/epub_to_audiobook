@@ -27,9 +27,31 @@ Les voix système restent disponibles hors ligne. Pour désactiver entièrement 
 Dans **Livres**, choisissez **Lire le livre** pour consulter le texte sans démarrer le son, ou **Lire et écouter** pour ouvrir les deux ensemble. Le texte extrait de l’EPUB s’affiche sur une feuille ou en double page selon la largeur et la taille de police. La composition et les illustrations intérieures de l’édition imprimée ne sont pas reproduites.
 
 - **Aa** permet de réduire ou d’agrandir la police. Le lecteur garde le passage mémorisé quand il redistribue le texte. Les anciennes positions exprimées en pages restent utilisables de manière approximative.
-- Tourner une page avec les flèches, un balayage ou le clavier après avoir sélectionné la zone de lecture suspend le suivi sans déplacer la piste. **Suivre l’audio** revient au passage estimé. **Écouter ce passage** place la piste à un instant estimé à partir de la longueur du texte et de la durée du chapitre. Les anciens enregistrements ne comportent pas d’horodatage par phrase.
+- Avec **Suivi audio activé**, le lecteur surligne la phrase en cours et tourne les pages. Le surlignage suit les changements de vitesse et les déplacements dans la piste. La pause garde la phrase à l’écran.
+- Tourner une page avec les flèches, un balayage ou le clavier après avoir sélectionné la zone de lecture suspend le suivi sans déplacer la piste. **Suivre l’audio** revient à la phrase en cours. **Écouter ce passage** cherche la position audio associée au début du passage affiché.
+- **Minuterie** affiche le temps restant avant la mise en pause. Le décompte continue pendant une pause et suit le temps réel, quelle que soit la vitesse de lecture. **Désactivée** annule la minuterie. Elle reste propre à la session du lecteur.
 - Le bouton de signet enregistre le passage et l’instant audio indépendamment. Les signets se trouvent sous le lecteur.
 - **Pages de l’édition** apparaît si le livre fournit des repères exploitables, par exemple une liste EPUB 3, des marques de saut de page ou des cibles NCX en EPUB 2. Une page de l’éditeur peut occuper plusieurs feuilles. Vérifiez que la référence correspond bien à votre édition avant de la citer. Sans repère, le lecteur présente le chapitre et le pourcentage de progression. Si le livre a été importé avec une version antérieure, importer de nouveau le même fichier permet de récupérer ses repères lorsque le texte est identique. Aucune synthèse n’est nécessaire.
+
+### Fonctionnement de la synchronisation
+
+La route privée de texte du chapitre renvoie aussi les repères de la piste active. Chaque repère associe une position en points de code Unicode dans le chapitre à un temps en millisecondes depuis le début de la piste. L’API distingue trois méthodes.
+
+| Méthode | Origine | Précision attendue |
+|---|---|---|
+| `words` | Reconnaissance locale du MP3, texte de l’EPUB et pauses | Début des phrases et mots reconnus, interpolation des passages manquants |
+| `pauses` | Pauses détectées par FFmpeg lors de chaque nouvelle conversion | Début des phrases estimé à partir du signal, interpolation dans chaque phrase |
+| `estimated` | Piste ancienne ou analyse indisponible | Estimation par longueur de phrase et durée du chapitre |
+
+Ces repères restent approximatifs. Ils sont liés à la piste et remplacés en cas de changement de voix. Un échec de l’analyse n’entraîne aucune nouvelle synthèse. Les repères ne contiennent aucun extrait de transcription.
+
+Pour affiner une piste locale déjà créée, utiliser un environnement Python séparé avec `openai-whisper` et le modèle multilingue `~/.cache/whisper/base.pt` déjà installé. Depuis `commercial/`, indiquer le dossier de données de la bibliothèque, l’identifiant du livre, puis le numéro du chapitre en commençant à 1.
+
+```sh
+DATA_DIR="$PWD/data/wavenet/ID_PROJET" .venv/bin/python -m app.align_local ID_LIVRE 1 --python /chemin/vers/whisper/bin/python
+```
+
+Cette commande pour la bibliothèque personnelle lit le MP3 existant, calcule les repères en local sans appel de synthèse et préserve le texte, la progression et les crédits. Une nouvelle exécution sur la même piste déjà alignée ne relance pas Whisper.
 
 ## Connexion Supabase sur le Mac
 
