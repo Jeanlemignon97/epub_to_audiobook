@@ -31,3 +31,7 @@ Un changement manuel de page suspend le suivi sans déplacer la piste. L’actio
 ### Test décisif avant de choisir
 
 Sur téléphone, ouvrir le passage en cours, lire deux pages sans déplacer le texte horizontalement ni verticalement, puis noter son repère. Agrandir la police, passer sur ordinateur et retrouver la même phrase. Revenir à la voix sans couper le son. Vérifier également l’accès aux illustrations, les accents et les paragraphes très longs. La préférence visuelle seule ne valide pas cette expérience.
+
+## Décision pour le lecteur
+
+Après comparaison, le choix validé est B et C pour les livres sans pagination imprimée. Aucun numéro de référence ne sera inventé. Le lecteur compose une feuille ou une double page selon la largeur disponible, la police et la hauteur. Il conserve la position dans le texte quand le découpage change. Si l’éditeur donne des repères de pagination, ceux-ci priment pour les citations, même lorsque plusieurs feuilles à l’écran sont nécessaires pour une page imprimée. Les exemples de numéros présents sur les maquettes sont purement illustratifs.

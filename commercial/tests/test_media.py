@@ -53,7 +53,7 @@ def test_import():
     assert book["cover"].startswith(b"\xff\xd8")
     assert book["chapters"] == [
         dict(title="Préface", text="Début\n\nUn mot sans point\n\nSuite"),
-        dict(title="Sous-titre", text="Sous-titre\n\nBien."),
+        dict(title="Sous-titre", text="Sous-titre\n\nBien.", print_pages=[{"offset": 0, "label": "3"}]),
         dict(title="Fin", text="Conclusion"),
     ]
 
@@ -289,3 +289,35 @@ def test_untitled_section_uses_the_whole_first_line():
     line = "À chaque détour de son voyage, le jeune pilote regardait le ciel en rêvant de rejoindre Paris."
     book = media.parse_epub(epub({"e/b.xhtml": f"<body><p>{line}</p></body>"}))
     assert book["chapters"] == [dict(title=line, text=line)]
+
+
+def test_print_labels_are_anchored_and_never_narrated():
+    book = media.parse_epub(epub({
+        "e/toc.xhtml": """<nav epub:type="toc"><a href="b.xhtml#intro">Titre</a></nav>
+        <nav epub:type="page-list"><a href="b.xhtml#intro">xii</a>
+        <a href="b.xhtml#target">41</a></nav>""",
+        "e/b.xhtml": """<body><h1 id="intro">Titre</h1>
+          <p>Un   îlot <span epub:type="pagebreak" title="Page 40" aria-hidden="true"/>
+          éclairé <span id="target">par</span> le soleil.</p>
+          <p role="doc-pagebreak" aria-label="42">42</p><p>Fin.</p></body>""",
+    }))
+    chapter, = book["chapters"]
+    assert chapter["text"] == "Titre\n\nUn îlot éclairé par le soleil.\n\nFin."
+    assert chapter["print_pages"] == [
+        dict(offset=chapter["text"].index(word), label=label) for word, label in
+        [("Titre", "xii"), ("éclairé", "40"), ("par", "41"), ("Fin.", "42")]]
+
+
+def test_ncx_page_list_and_absent_print_numbers():
+    opf = """<package><metadata/><manifest>
+    <item id="n" href="book.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="c" href="b.xhtml" media-type="application/xhtml+xml"/>
+    </manifest><spine><itemref idref="c"/></spine></package>"""
+    book = media.parse_epub(epub({"e/content.opf": opf,
+        "e/book.ncx": """<ncx><pageList><pageTarget value="23">
+        <navLabel><text>23</text></navLabel><content src="b.xhtml#start"/>
+        </pageTarget></pageList></ncx>""",
+        "e/b.xhtml": '<body><h1>Introduction</h1><p id="start">Texte.</p><h2>Autre</h2><p>9</p></body>'}))
+    first, second = book["chapters"]
+    assert first["print_pages"] == [dict(label="23", offset=len("Introduction\n\n"))]
+    assert "print_pages" not in second

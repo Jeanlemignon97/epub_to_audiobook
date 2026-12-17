@@ -111,6 +111,18 @@
       },
       "Bookmark": {
         "properties": {
+          "anchor": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor"
+          },
           "chapter": {
             "minimum": 0.0,
             "title": "Chapter",
@@ -150,6 +162,20 @@
           "duration": {
             "title": "Duration",
             "type": "number"
+          },
+          "print_pages": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PrintPage"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Print Pages"
           },
           "ready": {
             "title": "Ready",
@@ -294,6 +320,24 @@
         "title": "Preview",
         "type": "object"
       },
+      "PrintPage": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "offset"
+        ],
+        "title": "PrintPage",
+        "type": "object"
+      },
       "Purchase": {
         "properties": {
           "product": {
@@ -355,6 +399,18 @@
       },
       "Reading": {
         "properties": {
+          "anchor": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor"
+          },
           "bookmarks": {
             "items": {
               "$ref": "#/components/schemas/Bookmark"
@@ -535,6 +591,18 @@
       },
       "State": {
         "properties": {
+          "anchor": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor"
+          },
           "bookmarks": {
             "items": {
               "$ref": "#/components/schemas/Bookmark"

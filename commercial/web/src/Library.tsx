@@ -1,3 +1,4 @@
+import { pagination } from "./pages";
 import { useState, useEffect, useRef } from "react";
 import {
   Heart,
@@ -175,6 +176,11 @@ export function Library({ books, account, go, refresh }: ShelfProps) {
               <p>
                 {current.chapters[current.state.chapter]?.title} ·{" "}
                 {clock(current.state.position)}
+                {current.state.anchor != null &&
+                  " · " +
+                    pagination(current.chapters).reference(
+                      current.state.anchor,
+                    )}
               </p>
               <Wave
                 fraction={
@@ -222,12 +228,19 @@ export function Library({ books, account, go, refresh }: ShelfProps) {
                 <div className="actions">
                   {ok && (
                     <>
+                      <Button
+                        variant="ghost"
+                        onClick={() => go("reader", b.id + "/read")}
+                      >
+                        <BookOpen />
+                        Lire le livre
+                      </Button>
                       {playable(b) && (
                         <Button
                           onClick={() => go("reader", b.id)}
                           variant="quiet"
                         >
-                          <BookOpen />
+                          <Headphones />
                           Lire et écouter
                         </Button>
                       )}

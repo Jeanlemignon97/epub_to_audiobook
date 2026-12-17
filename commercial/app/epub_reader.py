@@ -51,10 +51,33 @@ def _toc(doc, ncx):
                 yield link.get("src", ""), _clean(label)
     else:
         html = _html(doc)
-        nav = html.find("nav", attrs={"epub:type": "toc"}) or html.find("nav")
+        nav = html.find("nav", attrs={"epub:type": "toc"}) or next(
+            (n for n in html.find_all("nav") if not n.get("epub:type") and
+             n.get("role") != "doc-pagelist"), None)
         if nav:
             for a in nav.find_all("a", href=True):
                 yield a["href"], _clean(a.get_text(" "))
+
+
+def _page_label(value):
+    # Only use labels supplied at semantic targets, never their ordinal or ID.
+    value = re.sub(r"^(?:page|p\.)\s*", "", _clean(value or ""), flags=re.I)
+    return value if re.fullmatch(r"[\w.\-–]{1,24}", value) else ""
+
+
+def _page_targets(doc, ncx):
+    if ncx:
+        for point in XML.fromstring(doc).iterfind(".//{*}pageTarget"):
+            link = point.find("{*}content")
+            label = point.findtext("{*}navLabel/{*}text") or point.get("value")
+            if link is not None:
+                yield link.get("src", ""), _page_label(label)
+    else:
+        for nav in _html(doc).find_all("nav"):
+            if ("page-list" in nav.get("epub:type", "").split()
+                    or "doc-pagelist" in nav.get("role", "").split()):
+                for a in nav.find_all("a", href=True):
+                    yield a["href"], _page_label(a.get_text(" ", strip=True))
 
 
 def _cover(raw):
@@ -72,18 +95,52 @@ def _cover(raw):
         return None
 
 
-def _lines(body, anchors):
+def _lines(body, anchors, targets):
+    markers = {0: targets[""]} if "" in targets else {}
+    pending = None
     parts = []
     heading = False
     label = anchors.get("")
 
     def flush():
-        nonlocal label, heading
-        text = _clean("".join(parts))
+        nonlocal label, heading, pending
+        raw = "".join(parts)
+        text = _clean(raw)
+        marks = {}
+        if pending:
+            marks[0] = pending
+            pending = None
+        if markers:
+            # Offsets follow the exact whitespace and soft-hyphen cleanup of
+            # narration. A print boundary never inserts a pause into the audio.
+            count = 0
+            space = False
+            for index, part in enumerate(parts):
+                if index in markers:
+                    marks[count] = markers[index]
+                for char in _TRIANGLES.sub(" ", part).replace("\xad", ""):
+                    if char.isspace():
+                        space = count > 0
+                    else:
+                        count += 1 + space
+                        space = False
+            if len(parts) in markers:
+                marks[count] = markers[len(parts)]
+            markers.clear()
         parts.clear()
         if text and not re.fullmatch(r"(?:[Pp]age\s*)?[-–—]?\s*\d{1,4}\s*[-–—]?", text):
-            yield text, heading, label
+            visible = {}
+            for at, name in marks.items():
+                if at < len(text) and text[at].isspace():
+                    at += 1
+                if at >= len(text):
+                    pending = name
+                else:
+                    visible[at] = name
+            yield text, heading, label, visible
             label = None
+        elif marks:
+            pending = list(marks.values())[-1]
         heading = False
 
     def walk(node, depth):
@@ -97,6 +154,14 @@ def _lines(body, anchors):
         flags = set(node.get("class", []))
         flags.update(node.get("epub:type", "").split())
         flags.update(node.get("role", "").split())
+        ident = node.get("id") or node.get("name")
+        printed = targets.get(ident)
+        if not printed and ({"pagebreak", "doc-pagebreak"} &
+                            set((node.get("epub:type", "") + " " + node.get("role", "")).split())):
+            printed = _page_label(node.get("aria-label") or node.get("title")
+                                  or node.get_text(" ", strip=True))
+        if printed:
+            markers[len(parts)] = printed
         if (node.name in _HIDDEN or flags & _IGNORE_TYPES or node.has_attr("hidden")
                 or node.get("aria-hidden") == "true"
                 or re.search(r"display\s*:\s*none|visibility\s*:\s*hidden", node.get("style", ""), re.I)):
@@ -121,11 +186,19 @@ def _lines(body, anchors):
     yield from flush()
 
 
-def _sections(html, anchors, fallback):
+def _sections(html, anchors, fallback, targets):
+    printed = []
+
+    def section():
+        result = {"title": title, "text": "\n\n".join(lines)}
+        if printed:
+            result["print_pages"] = printed
+        return result
+
     lines, title, size = [], "", 0
     skip_contents = False
     named_heading = False
-    for line, heading, label in _lines(html.body or html, anchors):
+    for line, heading, label, marks in _lines(html.body or html, anchors, targets):
         if heading or label:
             skip_contents = line.casefold() in {
                 "contents", "table of contents", "sommaire", "table des matières"
@@ -141,18 +214,20 @@ def _sections(html, anchors, fallback):
         for start in range(0, len(line), 60_000):
             piece = line[start:start + 60_000]
             if lines and (heading or label or size + len(piece) > 60_000):
-                yield {"title": title, "text": "\n\n".join(lines)}
-                lines, title, size = [], "", 0
+                yield section()
+                lines, title, size, printed = [], "", 0, []
             if not lines:
                 # An untitled section may start with a single complete sentence.
                 # Preserve it instead of splitting the last word at character 80.
                 title = label or (piece if heading else fallback) or piece
                 if len(title) > 300:
                     title = (title[:300].rpartition(" ")[0] or title[:299]).rstrip() + "…"
+            printed.extend({"offset": size + at - start, "label": name}
+                           for at, name in marks.items() if start <= at < start + len(piece))
             lines.append(piece)
             size += len(piece) + 2
     if lines:
-        yield {"title": title, "text": "\n\n".join(lines)}
+        yield section()
 
 
 def _parse(z):
@@ -197,9 +272,14 @@ def _parse(z):
         if "cover-image" in props or (item.get("id") == cover_id and mime.startswith("image/")):
             cover = path
 
-    anchors = defaultdict(dict)
+    anchors, targets = defaultdict(dict), defaultdict(dict)
     for kind, path in navs.items():
-        for href, label in _toc(document(path), kind == "ncx"):
+        doc = document(path)
+        for href, label in _page_targets(doc, kind == "ncx"):
+            target, fragment = _target(path, href)
+            if target and label:
+                targets[target][fragment] = label
+        for href, label in _toc(doc, kind == "ncx"):
             target, fragment = _target(path, href)
             if target and label:
                 anchors[target][fragment] = label[:300]
@@ -212,7 +292,7 @@ def _parse(z):
             if not fragment and target not in anchors:
                 navigation.add(target)
     chapters, seen, length = [], set(), 0
-    input_size = 0
+    input_size = page_count = 0
     for ref in package.findall("{*}spine/{*}itemref"):
         path, mime = items[ref.get("idref")]
         if (ref.get("linear") == "no" or path in navigation or path in seen
@@ -232,7 +312,11 @@ def _parse(z):
             if len(notice) < 3000 and re.search(r"©|\bcopyright\b", notice, re.I):
                 continue
         fallback = _clean(html.title.get_text(" ")) if html.title else ""
-        for chapter in _sections(html, anchors.get(path, {}), "" if fallback == title else fallback):
+        for chapter in _sections(html, anchors.get(path, {}), "" if fallback == title else fallback,
+                                 targets.get(path, {})):
+            page_count += len(chapter.get("print_pages", []))
+            if page_count > 20_000:
+                raise _InvalidBook("Trop de repères de pagination.")
             chapters.append(chapter)
             length += len(chapter["text"])
             if len(chapters) > 1500 or length > 4_000_000:

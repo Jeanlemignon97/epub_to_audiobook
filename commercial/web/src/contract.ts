@@ -354,6 +354,8 @@ export interface components {
         };
         /** Bookmark */
         Bookmark: {
+            /** Anchor */
+            anchor?: number | null;
             /** Chapter */
             chapter: number;
             /** Page */
@@ -367,6 +369,8 @@ export interface components {
             characters: number;
             /** Duration */
             duration: number;
+            /** Print Pages */
+            print_pages?: components["schemas"]["PrintPage"][] | null;
             /** Ready */
             ready: boolean;
             /** Title */
@@ -417,6 +421,13 @@ export interface components {
             /** Voice */
             voice: string;
         };
+        /** PrintPage */
+        PrintPage: {
+            /** Label */
+            label: string;
+            /** Offset */
+            offset: number;
+        };
         /** Purchase */
         Purchase: {
             /**
@@ -445,6 +456,8 @@ export interface components {
         };
         /** Reading */
         Reading: {
+            /** Anchor */
+            anchor?: number | null;
             /** Bookmarks */
             bookmarks: components["schemas"]["Bookmark"][];
             /** Chapter */
@@ -510,6 +523,8 @@ export interface components {
         };
         /** State */
         State: {
+            /** Anchor */
+            anchor?: number | null;
             /** Bookmarks */
             bookmarks: components["schemas"]["Bookmark"][];
             /** Chapter */

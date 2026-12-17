@@ -34,7 +34,9 @@ class Preferences(BaseModel):
 class Bookmark(BaseModel):
     chapter: int = Field(ge=0)
     position: float = Field(ge=0, allow_inf_nan=False)
-    # A pinned text page can be in a different chapter from the audio.
+    # Unicode offset into the concatenated chapter texts. Independent of audio.
+    anchor: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
+    # Legacy clients can still send an approximate page.
     # Missing means follow playback, including for bookmarks made before pagination.
     page: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
 
@@ -69,7 +71,13 @@ class Convert(BaseModel):
     end: int = Field(ge=0)
 
 
+class PrintPage(BaseModel):
+    label: str
+    offset: int
+
+
 class Chapter(BaseModel):
+    print_pages: list[PrintPage] | None = Field(default=None, exclude_if=lambda value: value is None)
     title: str
     characters: int
     duration: float

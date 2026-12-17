@@ -1,43 +1,61 @@
-import { useEffect, useRef, useState } from "react";
+import { PageView } from "./PageView";
+import { pagination } from "./pages";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookmarkPlus,
+  BookOpen,
+  Headphones,
+  Plus,
+  Minus,
+  Sun,
+  Moon,
+  List,
   Play,
   Pause,
   SkipBack,
   SkipForward,
   RotateCcw,
   RotateCw,
-  Minus,
-  Plus,
   Trash2,
-  Moon,
-  Sun,
 } from "lucide-react";
-import { Back, Cover, Notice, Wave } from "./ui/parts";
+import { Back, Cover, Notice } from "./ui/parts";
 import { Button } from "./ui/button";
-import {
-  base,
-  clock,
-  message,
-  request,
-  type Book,
-  type State,
-  type Prefs,
-} from "./api";
+import { base, clock, message, type Book, type State, type Prefs } from "./api";
 
 type Props = {
   book: Book;
+  readOnly: boolean;
+  opening: boolean;
   prefs: Prefs;
   settings: (p: Prefs) => void;
   save: (s: State) => Promise<void>;
   close: () => void;
 };
-export function Reader({ book, prefs, settings, save, close }: Props) {
+export function Reader({
+  book,
+  readOnly,
+  opening,
+  prefs,
+  settings,
+  save,
+  close,
+}: Props) {
   const path = "/books/" + book.id;
   const chapters = book.chapters;
+  const pages = useMemo(() => pagination(chapters), [chapters]);
+  const [only, showOnly] = useState(readOnly);
   const [state, render] = useState<State>(() => {
     const s = book.state;
-    if (!chapters[s.chapter]?.ready && !s.position && s.chapter === 0) {
+    if (opening)
+      return { ...s, chapter: 0, position: 0, page: null, anchor: null };
+    if (
+      !readOnly &&
+      !s.page &&
+      s.anchor == null &&
+      !chapters[s.chapter]?.ready &&
+      !s.position &&
+      s.chapter === 0
+    ) {
       return {
         ...s,
         chapter: Math.max(
@@ -54,7 +72,6 @@ export function Reader({ book, prefs, settings, save, close }: Props) {
     dirty = useRef(false);
   const [playing, play] = useState(false),
     [error, fail] = useState(""),
-    [text, write] = useState(""),
     [sleep, timer] = useState(0);
   const index = state.chapter,
     track = chapters[index],
@@ -63,6 +80,8 @@ export function Reader({ book, prefs, settings, save, close }: Props) {
   function update(s: Partial<State>, persist = false) {
     latest.current = { ...latest.current, ...s };
     render(latest.current);
+    if (opening && location.hash.endsWith("/opening"))
+      history.replaceState(null, "", "#reader/" + book.id);
     dirty.current = true;
     if (persist) flush();
   }
@@ -74,7 +93,15 @@ export function Reader({ book, prefs, settings, save, close }: Props) {
       fail(message(e));
     });
   }
-  function jump(chapter: number, position = 0, autoplay = playing) {
+  const pinned = pages.pinned(state);
+  const anchor = pinned ?? pages.at(index, state.position);
+  const visible = pages.locate(anchor);
+  function jump(
+    chapter: number,
+    position = 0,
+    autoplay = playing,
+    pinned: number | null = null,
+  ) {
     const el = ref.current;
     const target = chapters[chapter];
     if (!target) return;
@@ -85,10 +112,10 @@ export function Reader({ book, prefs, settings, save, close }: Props) {
       play(false);
       fail("");
     }
-    update({ chapter, position }, true);
+    update({ chapter, position, page: null, anchor: pinned }, true);
   }
   function seek(n: number) {
-    jump(index, Math.max(0, Math.min(n, duration)));
+    jump(index, Math.max(0, Math.min(n, duration)), playing, pinned);
   }
   function start() {
     void ref.current
@@ -96,19 +123,7 @@ export function Reader({ book, prefs, settings, save, close }: Props) {
       .catch(() => fail("La lecture n’a pas pu démarrer. Relancez la piste."));
   }
   useEffect(() => {
-    write("");
-    const c = new AbortController();
-    request<{ text: string }>(url + "/text", "GET", undefined, c.signal)
-      .then(({ text }) => {
-        if (!c.signal.aborted) write(text);
-      })
-      .catch((e) => {
-        if (!c.signal.aborted) fail(message(e));
-      });
-    return () => c.abort();
-  }, [url]);
-  useEffect(() => {
-    const interval = setInterval(flush, 15000);
+    const interval = setInterval(flush, 5000);
     const hidden = () => {
       if (document.hidden) flush();
     };
@@ -145,268 +160,346 @@ export function Reader({ book, prefs, settings, save, close }: Props) {
     if (
       !bookmarks.some(
         (b) =>
+          pages.pinned(b) === anchor &&
           b.chapter === chapter &&
           Math.floor(b.position) === Math.floor(position),
       )
     )
-      update({ bookmarks: [...bookmarks, { chapter, position }] }, true);
+      update(
+        { bookmarks: [...bookmarks, { chapter, position, anchor }] },
+        true,
+      );
   }
   const prev = chapters.findLastIndex((c, i) => i < index && c.ready);
   const next = chapters.findIndex((c, i) => i > index && c.ready);
-  const paragraphs = text.split(/\n+/).filter(Boolean);
-  if (paragraphs[0] === track.title) paragraphs.shift();
-  return (
-    <div className="flow">
-      <Back
-        onClick={() => {
-          flush();
-          close();
+  function toggle() {
+    if (!only) {
+      playingNext.current = false;
+      ref.current?.pause();
+      update({ page: null, anchor }, true);
+    }
+    showOnly(!only);
+    history.replaceState(
+      null,
+      "",
+      "#reader/" + book.id + (!only ? "/read" : ""),
+    );
+  }
+  function playback() {
+    if (playing) ref.current?.pause();
+    else start();
+  }
+  function listen() {
+    const { first } = pages.entries[visible];
+    const seconds =
+      (chapters[visible].duration *
+        (anchor === first ? 0 : anchor - first + 0.5)) /
+      Math.max(1, chapters[visible].characters);
+    jump(visible, seconds, true);
+    if (visible === index) start();
+  }
+  const chapterOptions = (
+    <label className="reader-toc">
+      <List aria-hidden />
+      <span>Sommaire</span>
+      <select
+        aria-label="Sommaire"
+        value={only ? visible : index}
+        onChange={(e) => {
+          const dest = Number(e.target.value);
+          if (only)
+            update({ anchor: pages.entries[dest].first, page: null }, true);
+          else jump(dest);
         }}
-      />
-      <div className="split reader">
-        <section className="flow panel">
-          <div className="identity">
-            <Cover book={book} />
-            <div>
-              <h1>{book.title}</h1>
-              <p>{book.author}</p>
-              {track.voice?.startsWith("edge-") && (
-                <p className="accent">
-                  Voix ·{" "}
-                  {track.voice
-                    .split("-")
-                    .at(-1)
-                    ?.replace(/Neural$/, "")}{" "}
-                  (Microsoft Edge)
-                </p>
-              )}
-            </div>
+      >
+        {chapters.map((c, i) => (
+          <option value={i} key={i}>
+            {i + 1}. {c.title}
+            {c.ready ? "" : " (texte)"}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <div className="reader">
+      <div className="book-bar">
+        <Back
+          onClick={() => {
+            flush();
+            close();
+          }}
+        >
+          <span className="control-label">Bibliothèque</span>
+        </Back>
+        <div className="reader-title">
+          <Cover book={book} />
+          <div>
+            <h1>{book.title}</h1>
+            <p>{book.author}</p>
           </div>
-          <label>
-            Sommaire
-            <select
-              value={index}
-              onChange={(e) => jump(Number(e.target.value))}
-            >
-              {chapters.map((c, i) => (
-                <option value={i} key={i}>
-                  {i + 1}. {c.title}
-                  {c.ready ? "" : " (texte)"}
-                </option>
-              ))}
-            </select>
-          </label>
-          <h2>{track.title}</h2>
-          {track.ready ? (
-            <>
-              <audio
-                ref={ref}
-                preload="metadata"
-                src={base + url + "/audio"}
-                onError={() =>
-                  fail(
-                    "Piste indisponible. Vérifiez votre connexion et rouvrez ce livre.",
-                  )
-                }
-                onLoadedMetadata={(e) => {
-                  const el = e.currentTarget;
-                  el.playbackRate = prefs.speed;
-                  el.currentTime = Math.min(
-                    latest.current.position,
-                    el.duration || duration,
-                  );
-                  if (playingNext.current) {
-                    playingNext.current = false;
-                    start();
-                  }
-                }}
-                onPlay={() => {
-                  play(true);
-                  fail("");
-                }}
-                onPause={() => {
-                  play(false);
-                  flush();
-                }}
-                onTimeUpdate={(e) => {
-                  if (
-                    latest.current.chapter === index &&
-                    e.currentTarget.readyState >= 1
-                  )
-                    update({ position: e.currentTarget.currentTime });
-                }}
-                onEnded={() => {
-                  if (next >= 0) jump(next, 0, true);
-                  else {
-                    play(false);
-                    flush();
-                  }
-                }}
-              />
-              <div>
-                <Wave fraction={state.position / (duration || 1)} />
-                <input
-                  type="range"
-                  min={0}
-                  step={0.1}
-                  max={duration}
-                  aria-label="Position de lecture"
-                  value={Math.min(duration, state.position)}
-                  onChange={(e) => seek(Number(e.target.value))}
-                />
-                <div className="line">
-                  <span>{clock(state.position)}</span>
-                  <span>{clock(duration)}</span>
-                </div>
-              </div>
-              <div className="transport actions">
-                <Button
-                  aria-label="Chapitre précédent"
-                  disabled={prev < 0}
-                  variant="ghost"
-                  onClick={() => jump(prev)}
-                >
-                  <SkipBack />
-                </Button>
-                <Button
-                  aria-label="Reculer de 15 secondes"
-                  variant="ghost"
-                  onClick={() => seek(state.position - 15)}
-                >
-                  <RotateCcw />
-                  15
-                </Button>
-                <Button
-                  aria-label={playing ? "Pause" : "Lecture"}
-                  className="rounded-full"
-                  onClick={() => (playing ? ref.current?.pause() : start())}
-                >
-                  {playing ? <Pause /> : <Play />}
-                </Button>
-                <Button
-                  aria-label="Avancer de 15 secondes"
-                  variant="ghost"
-                  onClick={() => seek(state.position + 15)}
-                >
-                  15
-                  <RotateCw />
-                </Button>
-                <Button
-                  aria-label="Chapitre suivant"
-                  disabled={next < 0}
-                  variant="ghost"
-                  onClick={() => jump(next)}
-                >
-                  <SkipForward />
-                </Button>
-              </div>
-              <div className="controls">
-                <label>
-                  Vitesse
-                  <select
-                    value={prefs.speed}
-                    onChange={(e) =>
-                      settings({ ...prefs, speed: Number(e.target.value) })
-                    }
-                  >
-                    {[0.75, 0.9, 1, 1.2, 1.5, 2].map((n) => (
-                      <option key={n} value={n}>
-                        {n.toLocaleString("fr-FR")}×
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Minuterie
-                  <select
-                    value={sleep}
-                    onChange={(e) => timer(Number(e.target.value))}
-                  >
-                    {[0, 5, 10, 15, 30, 45, 60].map((n) => (
-                      <option key={n} value={n}>
-                        {n ? n + " min" : "Désactivée"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </>
-          ) : (
-            <p>
-              Ce passage est disponible en texte. Vous pouvez le convertir
-              depuis la bibliothèque.
-            </p>
-          )}
-          <Notice error={error} />
-          <Button variant="quiet" onClick={bookmark}>
-            <BookmarkPlus />
-            Ajouter un signet
-          </Button>
-          {state.bookmarks.map((b, i) => (
-            <div className="line" key={i}>
-              <Button
-                variant="ghost"
-                className="flex-1"
-                onClick={() => jump(b.chapter, b.position)}
-              >
-                {chapters[b.chapter].title} · {clock(b.position)}
-              </Button>
-              <Button
-                aria-label={"Supprimer le signet " + (i + 1)}
-                variant="ghost"
-                onClick={() =>
-                  update(
-                    { bookmarks: state.bookmarks.filter((_, k) => k !== i) },
-                    true,
-                  )
-                }
-              >
-                <Trash2 />
-              </Button>
-            </div>
-          ))}
-        </section>
-        <section className="flow reading">
-          <div className="actions">
+        </div>
+        <div className="reader-controls">
+          <div className="font-tools">
             <Button
               aria-label="Réduire le texte"
               disabled={prefs.font <= 14}
-              variant="quiet"
+              variant="ghost"
               onClick={() => settings({ ...prefs, font: prefs.font - 2 })}
             >
               <Minus />
             </Button>
-            <span>Texte {prefs.font}</span>
+            <span aria-live="polite">Aa {prefs.font}</span>
             <Button
               aria-label="Agrandir le texte"
               disabled={prefs.font >= 36}
-              variant="quiet"
+              variant="ghost"
               onClick={() => settings({ ...prefs, font: prefs.font + 2 })}
             >
               <Plus />
             </Button>
-            <Button
-              variant="ghost"
-              aria-label="Changer le thème"
-              onClick={() =>
-                settings({
-                  ...prefs,
-                  theme: prefs.theme === "dark" ? "light" : "dark",
-                })
-              }
-            >
-              {prefs.theme === "dark" ? <Sun /> : <Moon />}
-            </Button>
           </div>
-          <article style={{ fontSize: prefs.font / 16 + "rem" }}>
-            <h2>{track.title}</h2>
-            {!text && !error && <p>Chargement du texte…</p>}
-            {paragraphs.map((t, i) => (
-              <p key={i}>{t}</p>
-            ))}
-          </article>
-        </section>
+          <Button
+            variant="ghost"
+            aria-label="Changer le thème"
+            onClick={() =>
+              settings({
+                ...prefs,
+                theme: prefs.theme === "dark" ? "light" : "dark",
+              })
+            }
+          >
+            {prefs.theme === "dark" ? <Sun /> : <Moon />}
+          </Button>
+          <Button
+            variant="quiet"
+            onClick={toggle}
+            title={only ? "Avec audio" : "Livre seul"}
+          >
+            {only ? (
+              <>
+                <Headphones />
+                <span className="control-label">Avec audio</span>
+              </>
+            ) : (
+              <>
+                <BookOpen />
+                <span className="control-label">Livre seul</span>
+              </>
+            )}
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={bookmark}
+            aria-label="Ajouter un signet"
+            aria-pressed={state.bookmarks.some(
+              (b) => pages.pinned(b) === anchor,
+            )}
+            title="Ajouter un signet"
+          >
+            <BookmarkPlus />
+            {state.bookmarks.length || ""}
+          </Button>
+        </div>
       </div>
+      <PageView
+        book={book}
+        prefs={prefs}
+        anchor={anchor}
+        pages={pages}
+        turn={(n) => update({ anchor: n, page: null }, true)}
+        follow={pinned == null && track.ready}
+        readingOnly={only}
+        hasAudio={track.ready}
+        listen={chapters[visible].ready ? listen : undefined}
+      />
+      {track.ready && (
+        <audio
+          ref={ref}
+          preload={only ? "none" : "metadata"}
+          src={base + url + "/audio"}
+          onError={() =>
+            fail(
+              "Piste indisponible. Vérifiez votre connexion et rouvrez ce livre.",
+            )
+          }
+          onLoadedMetadata={(e) => {
+            const el = e.currentTarget;
+            el.playbackRate = prefs.speed;
+            el.currentTime = Math.min(
+              latest.current.position,
+              el.duration || duration,
+            );
+            if (playingNext.current) {
+              playingNext.current = false;
+              start();
+            }
+          }}
+          onPlay={() => {
+            play(true);
+            fail("");
+          }}
+          onPause={() => {
+            play(false);
+            flush();
+          }}
+          onTimeUpdate={(e) => {
+            if (
+              latest.current.chapter === index &&
+              e.currentTarget.readyState >= 1 &&
+              Math.abs(e.currentTarget.currentTime - latest.current.position) >
+                0.001
+            )
+              update({ position: e.currentTarget.currentTime });
+          }}
+          onEnded={() => {
+            if (next >= 0) jump(next, 0, true, pinned);
+            else {
+              play(false);
+              flush();
+            }
+          }}
+        />
+      )}
+      <section className="listening" hidden={only}>
+        {track.ready ? (
+          <div className="player-strip">
+            <div className="transport actions">
+              <Button
+                aria-label="Chapitre précédent"
+                disabled={prev < 0}
+                variant="ghost"
+                onClick={() => jump(prev)}
+              >
+                <SkipBack />
+              </Button>
+              <Button
+                aria-label="Reculer de 15 secondes"
+                variant="ghost"
+                onClick={() => seek(state.position - 15)}
+              >
+                <RotateCcw />
+                15
+              </Button>
+              <Button
+                aria-label={playing ? "Pause" : "Lecture"}
+                className="rounded-full play-toggle"
+                onClick={playback}
+              >
+                {playing ? <Pause /> : <Play />}
+              </Button>
+              <Button
+                aria-label="Avancer de 15 secondes"
+                variant="ghost"
+                onClick={() => seek(state.position + 15)}
+              >
+                15
+                <RotateCw />
+              </Button>
+              <Button
+                aria-label="Chapitre suivant"
+                disabled={next < 0}
+                variant="ghost"
+                onClick={() => jump(next)}
+              >
+                <SkipForward />
+              </Button>
+            </div>
+
+            <div className="timeline">
+              <span>{clock(state.position)}</span>
+              <input
+                type="range"
+                min={0}
+                step={0.1}
+                max={duration}
+                aria-label="Position de lecture"
+                value={Math.min(duration, state.position)}
+                onChange={(e) => seek(Number(e.target.value))}
+              />
+              <span>{clock(duration)}</span>
+            </div>
+            <div className="controls">
+              <label>
+                Vitesse
+                <select
+                  value={prefs.speed}
+                  onChange={(e) =>
+                    settings({ ...prefs, speed: Number(e.target.value) })
+                  }
+                >
+                  {[0.75, 0.9, 1, 1.2, 1.5, 2].map((n) => (
+                    <option key={n} value={n}>
+                      {n.toLocaleString("fr-FR")}×
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Minuterie
+                <select
+                  value={sleep}
+                  onChange={(e) => timer(Number(e.target.value))}
+                >
+                  {[0, 5, 10, 15, 30, 45, 60].map((n) => (
+                    <option key={n} value={n}>
+                      {n ? n + " min" : "Désactivée"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+        ) : (
+          <p>
+            Ce chapitre est disponible en texte. Vous pouvez préparer l’audio
+            depuis la bibliothèque.
+          </p>
+        )}
+      </section>
+      <Notice error={error} />
+      <div className="chapter-detail">
+        {chapterOptions}
+        <p>{chapters[only ? visible : index].title}</p>
+      </div>
+      {state.bookmarks.length > 0 && (
+        <section aria-label="Mes signets" className="reader-marks">
+          <h2>Mes signets</h2>
+          {state.bookmarks.map((b, i) => {
+            const mark = pages.pinned(b) ?? pages.at(b.chapter, b.position);
+            return (
+              <div className="line" key={i}>
+                <Button
+                  variant="ghost"
+                  className="flex-1"
+                  onClick={() => {
+                    if (only) update({ anchor: mark, page: null }, true);
+                    else jump(b.chapter, b.position, playing, mark);
+                    document
+                      .querySelector(".reading")
+                      ?.scrollIntoView({ block: "start" });
+                  }}
+                >
+                  {pages.reference(mark)} · {chapters[pages.locate(mark)].title}{" "}
+                  · {clock(b.position)}
+                </Button>
+                <Button
+                  aria-label={"Supprimer le signet " + (i + 1)}
+                  variant="ghost"
+                  onClick={() =>
+                    update(
+                      { bookmarks: state.bookmarks.filter((_, k) => k !== i) },
+                      true,
+                    )
+                  }
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+            );
+          })}
+        </section>
+      )}
     </div>
   );
 }

@@ -13,7 +13,7 @@ from .ports import Book, Objects, Reader, Speech, Store
 
 MAX_UPLOAD = 32 * 1024 * 1024
 LEASE = 900
-PAGE_CHARACTERS = 720  # Stable Liséo folios, shared with web/src/pages.ts.
+PAGE_CHARACTERS = 720  # Legacy reading positions only. See web/src/pages.ts.
 
 
 def uid():
@@ -122,6 +122,16 @@ class Library:
         if not book:
             self.store.rollback()
             return None
+        # Re-import of the same EPUB can enrich old records without creating a
+        # second book or invalidating the audio. Check the exact text first.
+        if any("print_pages" not in c for c in book.chapters):
+            try:
+                source = self.parse(data)["chapters"]
+                if self.objects.texts(prefix(book)) == [c["text"] for c in source]:
+                    book.chapters = [dict(old, print_pages=new.get("print_pages", []))
+                                     for old, new in zip(book.chapters, source, strict=True)]
+            except (ValueError, Failure, OSError):
+                pass  # A failed optional upgrade must not break an existing read.
         receipt.result = book.id
         self.store.commit()
         return book
@@ -172,7 +182,8 @@ class Library:
                 id=ident, user_id=user.id, source_sha256=digest,
                 title=parsed["title"], author=parsed["author"],
                 size=size + len(cover or b""), cover=bool(cover), chapters=[
-                    dict(title=c["title"], characters=len(c["text"]), duration=0, ready=False)
+                    dict(title=c["title"], characters=len(c["text"]), duration=0, ready=False,
+                         print_pages=c.get("print_pages", []))
                     for c in parsed["chapters"]])
             self.store.publish(path, self.clock())
             self.store.commit()
@@ -200,13 +211,18 @@ class Library:
         if reading:
             pages = sum(max(1, (c["characters"] + PAGE_CHARACTERS - 1) // PAGE_CHARACTERS)
                         for c in book.chapters)
+            length = sum(c["characters"] for c in book.chapters)
             for position in [changes, *changes["bookmarks"]]:
+                if position.get("anchor", 0) >= length:
+                    raise Failure("invalid", "Passage hors du livre.")
                 chapter(book, position["chapter"])
                 if position.get("page", 1) > pages:
                     raise Failure("invalid", "Page hors du livre.")
         updated = {**book.state, **changes}
         if reading and "page" not in changes:
             updated.pop("page", None)
+        if reading and "anchor" not in changes:
+            updated.pop("anchor", None)
         if updated != book.state:
             if reading:
                 book.last_read = self.clock()

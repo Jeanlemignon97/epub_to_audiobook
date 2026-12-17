@@ -92,11 +92,13 @@ function Workspace({ logout }: { logout: () => void }) {
   function save(state: State) {
     ++revision.current;
     return queued(async () => {
-      const { chapter, position, bookmarks } = state;
+      const { chapter, position, bookmarks, page, anchor } = state;
       const book = await request<Book>("/books/" + id + "/reading", "PUT", {
         chapter,
         position,
         bookmarks,
+        anchor,
+        page,
       });
       shelf((bs) => [book, ...bs.filter((b) => b.id !== book.id)]);
     });
@@ -121,7 +123,9 @@ function Workspace({ logout }: { logout: () => void }) {
   const props = { account, books, go, refresh };
   return (
     <>
-      <header>
+      <header
+        className={page === "reader" && current ? "reader-head" : undefined}
+      >
         <div className="shell line">
           <a href="#home" className="brand">
             <img src="/mark.svg" width="46" height="46" alt="" />
@@ -185,6 +189,8 @@ function Workspace({ logout }: { logout: () => void }) {
         )}
         {page === "reader" && current ? (
           <Reader
+            readOnly={route.endsWith("/read")}
+            opening={route.endsWith("/opening")}
             key={id}
             book={current}
             prefs={account.prefs}

@@ -647,3 +647,40 @@ def test_receipts_scoped_to_account_and_pruned(client, monkeypatch):
         assert s.query(db.Receipt).count() == 2
         SqlStore(s).prune(db.now() + 86401)
         assert s.query(db.Receipt).count() == 0
+
+
+def test_text_anchors_and_print_labels_survive_without_moving_audio(client, monkeypatch):
+    labels = [dict(offset=0, label="xiv"), dict(offset=94, label="15")]
+    monkeypatch.setattr(media, "parse_epub", lambda _: dict(
+        title="Livre", author="Auteur", cover=None, chapters=[
+            dict(title="Intro", text="🕊" * 500, print_pages=labels), dict(title="Fin", text="fin")]))
+    book = upload(client)
+    state = dict(chapter=0, position=4.5, anchor=501, bookmarks=[
+        dict(chapter=0, position=0, anchor=0), dict(chapter=0, position=4.5, anchor=94)])
+    assert client.put(book + "/reading", json=state).status_code == 200
+    retrieved = client.get(LIB).json()[0]
+    assert retrieved["chapters"][0]["print_pages"] == labels
+    assert retrieved["state"] == {**state, "favorite": False}
+    for bad in [{"anchor": -1}, {"anchor": 503}, {"bookmarks": [{**state["bookmarks"][0], "anchor": 503}]}]:
+        assert client.put(book + "/reading", json={**state, **bad}).status_code in (400, 422)
+    resume = client.put(book + "/reading", json={**state, "anchor": None}).json()["state"]
+    assert "anchor" not in resume and resume["position"] == 4.5
+    assert resume["bookmarks"] == state["bookmarks"]
+
+
+def test_reimport_upgrades_legacy_book_only_if_retained_text_matches(client, monkeypatch):
+    path = upload(client)
+    with db.SessionLocal() as db_session:
+        existing = db_session.get(db.Book, path.split("/")[-1])
+        existing.chapters = [{k: v for k, v in c.items() if k != "print_pages"} for c in existing.chapters]
+        db_session.commit()
+    labels = [dict(offset=3, label="33")]
+    for matches in [False, True]:
+        monkeypatch.setattr(media, "parse_epub", lambda _: dict(
+            title="Livre", author="Auteur", cover=b"jpeg",
+            chapters=[dict(title=str(i), text=t if matches else t + "!", print_pages=labels if not i else [])
+                      for i, t in enumerate(TEXTS)]))
+        assert upload(client) == path
+        shelf = client.get(LIB).json()
+        assert len(shelf) == 1
+        assert shelf[0]["chapters"][0].get("print_pages") == (labels if matches else None)

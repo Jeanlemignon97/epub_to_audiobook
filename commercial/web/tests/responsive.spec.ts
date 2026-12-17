@@ -577,3 +577,124 @@ test("Essai Google local limité par défaut au chapitre choisi", async ({
   await expect(page.getByText(/Accès Google refusé/)).toBeVisible();
   await check(page, 320, 640, 1.3);
 });
+
+test("Pages adaptables, texte complet et ancre indépendante du format", async ({
+  page,
+}) => {
+  const chapters = book.chapters;
+  const text =
+    title +
+    "\n\n" +
+    Array.from(
+      { length: 90 },
+      (_, i) => "Île n°" + i + " 🌊, voyageurs joyeux sur le quai.",
+    ).join("\n\n") +
+    "\n\n" +
+    "gyp".repeat(155);
+  const c = { ...chapters[0], characters: Array.from(text).length };
+  const item = { ...book, chapters: [c] };
+  (await mock(page, { ...account, prefs: { ...account.prefs, font: 18 } }))();
+  await page.route("**/books", (r) => r.fulfill({ json: [item] }));
+  await page.route("**/text", (r) => r.fulfill({ json: { text } }));
+  await page.route("**/preferences", (r) => r.fulfill({ status: 204 }));
+  let anchor = 0;
+  await page.route("**/reading", (r) => {
+    const point = r.request().postDataJSON();
+    anchor = point.anchor;
+    return r.fulfill({ json: { ...item, state: { ...item.state, ...point } } });
+  });
+  await page.goto("/#reader/a/read");
+  const copies = page.locator(".leaf:visible .leaf-copy");
+  await expect(copies.first()).toContainText(title);
+  await expect(page.getByLabel("Pages de l’édition")).toHaveCount(0);
+  await page.getByLabel("Page suivante").click();
+  await expect.poll(() => anchor).toBeGreaterThan(0);
+  const passage = Array.from(text).slice(anchor).join("").split(/\s/)[0];
+  await page.getByLabel("Agrandir le texte").click();
+  for (const scale of [1, 1.3])
+    for (const [w, h] of sizes) {
+      await check(page, w, h, scale);
+      await expect(copies).toHaveCount(
+        w >= 840 && w - 24 >= 40 * 20 * scale ? 2 : 1,
+      );
+      await expect
+        .poll(async () => (await copies.allTextContents()).join(" "))
+        .toContain(passage);
+      await expect
+        .poll(() =>
+          page
+            .locator(".leaf-space:visible")
+            .evaluateAll((els) =>
+              els.every(
+                (e) =>
+                  e.scrollHeight <= e.clientHeight + 1 &&
+                  e.scrollWidth <= e.clientWidth + 1,
+              ),
+            ),
+        )
+        .toBe(true);
+    }
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = "100%"));
+  await expect(copies).toHaveCount(1);
+  const prev = page.getByLabel("Page précédente"),
+    next = page.getByLabel("Page suivante");
+  while (await prev.isEnabled()) await prev.click();
+  const pieces: string[] = [];
+  for (let n = 0; n < 100; n++) {
+    pieces.push(await copies.first().innerText());
+    if (await next.isDisabled()) break;
+    await next.click();
+  }
+  expect(pieces.join("").replace(/\s+/gu, "")).toEqual(
+    text.replace(/\s+/gu, ""),
+  );
+});
+test("Références réelles, chargement, erreur, nouvelle tentative et texte vide", async ({
+  page,
+}) => {
+  (await mock(page))();
+  const text = "Autrefois, le voyage commençait au port. ".repeat(100);
+  const end = "Enfin, au loin, le phare.";
+  const item = {
+    ...book,
+    chapters: [
+      {
+        ...book.chapters[0],
+        characters: text.length + end.length,
+        print_pages: [
+          { offset: 0, label: "xiv" },
+          { offset: text.length, label: "72" },
+        ],
+      },
+    ],
+  };
+  await page.route("**/books", (r) => r.fulfill({ json: [item] }));
+  await page.route("**/reading", (r) => r.fulfill({ json: item }));
+  let release!: () => void;
+  const delayed = new Promise<void>((ok) => (release = ok));
+  let attempts = 0;
+  await page.route("**/text", async (r) => {
+    await delayed;
+    if (++attempts === 1)
+      return r.fulfill({
+        status: 400,
+        json: { detail: "Erreur provisoire du chapitre." },
+      });
+    await r.fulfill({ json: { text: attempts === 2 ? text + end : "" } });
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/#reader/a/read");
+  await expect(page.getByText("Ouverture du chapitre…")).toBeVisible();
+  release();
+  await expect(page.getByText("Erreur provisoire du chapitre.")).toBeVisible();
+  await check(page, 320, 640, 1.3);
+  await page.getByText("Recharger le texte").click();
+  await expect(page.locator(".leaf-foot:visible")).toHaveText("p. xiv");
+  await page.getByLabel("Pages de l’édition").selectOption(String(text.length));
+  await expect(page.locator(".leaf-copy:visible")).toHaveText(end);
+  await expect(page.locator(".leaf-foot:visible")).toHaveText("p. 72");
+  await page.reload();
+  await expect(page.getByText("Aucun texte dans cette section.")).toBeVisible();
+  await expect(page.getByLabel("Page suivante")).toBeDisabled();
+});
