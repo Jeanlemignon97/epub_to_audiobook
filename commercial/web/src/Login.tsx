@@ -1,6 +1,13 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
-import { auth, authTrial, captchaKey, r2Pilot } from "./api";
+import {
+  auth,
+  authTrial,
+  inviteOnly,
+  linkLogin,
+  captchaKey,
+  r2Pilot,
+} from "./api";
 import { Button } from "./ui/button";
 import { Notice } from "./ui/parts";
 export function Login({ linkFailed }: { linkFailed: boolean }) {
@@ -21,7 +28,7 @@ export function Login({ linkFailed }: { linkFailed: boolean }) {
     if (
       !auth ||
       submitting.current ||
-      (authTrial && sent) ||
+      (linkLogin && sent) ||
       (!google && captchaKey && !captcha)
     )
       return;
@@ -46,7 +53,7 @@ export function Login({ linkFailed }: { linkFailed: boolean }) {
               email: email.trim(),
               options: {
                 ...options,
-                shouldCreateUser: authTrial,
+                shouldCreateUser: authTrial && !inviteOnly,
                 emailRedirectTo: location.origin + "/",
               },
             });
@@ -105,14 +112,16 @@ export function Login({ linkFailed }: { linkFailed: boolean }) {
                 onChange={(e) => setEmail(e.target.value)}
               />
             </label>
-            {authTrial && (
+            {linkLogin && (
               <p role="status">
                 {sent
                   ? "Consultez vos e-mails. Ouvrez le dernier lien reçu dans ce navigateur sur cet appareil."
-                  : "Utilisez l’adresse de votre compte Supabase. Le premier lien crée votre compte Liséo."}
+                  : inviteOnly
+                    ? "Bêta privée. Utilisez l’adresse e-mail de votre invitation."
+                    : "Utilisez l’adresse de votre compte Supabase. Le premier lien crée votre compte Liséo."}
               </p>
             )}
-            {sent && !authTrial && (
+            {sent && !linkLogin && (
               <label>
                 Code reçu par e-mail
                 <input
@@ -139,11 +148,11 @@ export function Login({ linkFailed }: { linkFailed: boolean }) {
               />
             )}
             <Notice error={error} />
-            {!(authTrial && sent) && (
-              <Button disabled={(!authTrial && !captcha) || pending}>
+            {!(linkLogin && sent) && (
+              <Button disabled={(!linkLogin && !captcha) || pending}>
                 {pending
                   ? "Connexion en cours…"
-                  : authTrial
+                  : linkLogin
                     ? "Recevoir un lien de connexion"
                     : sent
                       ? "Se connecter"
@@ -161,12 +170,12 @@ export function Login({ linkFailed }: { linkFailed: boolean }) {
                   fail("");
                 }}
               >
-                {authTrial
+                {linkLogin
                   ? "Changer d’adresse ou demander un autre lien"
                   : "Demander un autre code"}
               </Button>
             ) : (
-              !authTrial && (
+              !linkLogin && (
                 <Button
                   type="button"
                   variant="quiet"

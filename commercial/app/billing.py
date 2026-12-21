@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from . import beta
 from .auth import current, is_admin
 from .composition import commerce, get_db, management
 from .http_errors import Key
@@ -89,21 +90,32 @@ class Report(BaseModel):
 
 @router.get("/account")
 def account(user: Account = Depends(current), db=Depends(get_db)) -> Status:
-    return Status(**commerce(db).account(user, is_admin(user)))
+    status = commerce(db).account(user, is_admin(user))
+    if beta.enabled():
+        status.update(topups=[], monthly_price_cents=0)
+    return Status(**status)
+
+
+def require_billing():
+    if beta.enabled():
+        raise HTTPException(404, "Achats désactivés pendant cet essai.")
 
 
 @router.post("/checkout")
 def checkout(body: Purchase, user: Account = Depends(current), db=Depends(get_db)) -> Redirect:
+    require_billing()
     return Redirect(url=commerce(db).checkout(user.id, body.product, str(body.request_id)))
 
 
 @router.post("/portal")
 def portal(body: PortalAction, key: Key, user: Account = Depends(current), db=Depends(get_db)) -> Redirect:
+    require_billing()
     return Redirect(url=commerce(db).portal(user.id, key, body.cancel_pending))
 
 
 @router.post("/webhooks/stripe", include_in_schema=False)
 async def webhook(request: Request, db=Depends(get_db)) -> dict[str, bool]:
+    require_billing()
     if local():
         raise HTTPException(404)
     try:

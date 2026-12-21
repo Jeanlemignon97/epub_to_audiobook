@@ -1,5 +1,6 @@
 """Private FastAPI entry point. Production workers run separately."""
 import logging
+from pathlib import Path
 from contextlib import asynccontextmanager
 from threading import Event, Thread
 from urllib.parse import urlsplit
@@ -7,8 +8,9 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
+from starlette.staticfiles import StaticFiles
 
-from . import auth, billing, books, composition
+from . import auth, beta, billing, books, composition
 from .core import library
 from .core.errors import Failure
 from .http_errors import failure_response
@@ -87,12 +89,22 @@ class Guard:
                 response["Cache-Control"] = "private, no-store"
                 response["X-Content-Type-Options"] = "nosniff"
                 response["Cross-Origin-Resource-Policy"] = "same-origin"
+                if beta.enabled():
+                    response["Referrer-Policy"] = "no-referrer"
+                    response["Permissions-Policy"] = "microphone=(), camera=(), geolocation=()"
+                    response["X-Robots-Tag"] = "noindex, nofollow"
+                    response["Content-Security-Policy"] = (
+                        "default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; "
+                        "style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; "
+                        "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+                    )
             await send(message)
 
         return await self.app(scope, bounded, private)
 
 
-app = FastAPI(title="Bibliothèque privée", version="1.0", lifespan=lifespan)
+app = FastAPI(title="Bibliothèque privée", version="1.0", lifespan=lifespan,
+              openapi_url=None if beta.enabled() else "/openapi.json")
 app.add_middleware(Guard)
 app.add_exception_handler(Failure, failure_response)
 for module in (auth, books, billing):
@@ -102,3 +114,7 @@ for module in (auth, books, billing):
 @app.get("/health")
 def health() -> dict[str, bool]:
     return {"ok": True}
+
+
+if beta.enabled():
+    app.mount("/", StaticFiles(directory=Path(__file__).resolve().parents[1] / "static", html=True))

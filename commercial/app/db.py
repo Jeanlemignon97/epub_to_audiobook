@@ -9,6 +9,8 @@ from sqlalchemy import JSON, BigInteger, ForeignKey, Index, String, create_engin
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
+from . import beta
+
 
 def now() -> int:
     return int(time.time())
@@ -24,12 +26,12 @@ if MODE not in {"local", "cloud"}:
 
 
 def _pilot_engine():
-    """The loopback API can access only its dedicated Supabase schema."""
+    """The pilot API can access only its dedicated Supabase schema."""
     project = os.getenv("LISEO_PG_PROJECT", "")
     host = os.getenv("LISEO_PG_HOST", "")
     password = os.getenv("LISEO_PG_PASSWORD", "")
     if not (
-        MODE == "local" and not os.getenv("DATABASE_URL")
+        (MODE == "local" or beta.enabled()) and not os.getenv("DATABASE_URL")
         and os.getenv("LISEO_SUPABASE_AUTH") == os.getenv("LISEO_R2") == "1"
         and os.getenv("R2_BUCKET") == "liseo-pilot-eu"
         and re.fullmatch(r"[a-z0-9]{20}", project)
@@ -237,8 +239,8 @@ def init_db():
     else:
         # Migrations, including RLS and revokes, must be applied before startup.
         with engine.connect() as conn:
-            schema = "liseo_pilot" if MODE == "local" else "public"
-            if MODE == "local" and not conn.scalar(text("""
+            schema = "liseo_pilot" if MODE == "local" or beta.enabled() else "public"
+            if schema == "liseo_pilot" and not conn.scalar(text("""
                 SELECT current_user = 'liseo_pilot_api' AND current_schema() = 'liseo_pilot'
                 AND NOT has_table_privilege(current_user, 'public.books', 'SELECT')
                 AND NOT (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user)

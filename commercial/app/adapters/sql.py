@@ -1,7 +1,7 @@
 """Persistence and database locking. No HTTP, provider or use-case imports."""
 from datetime import UTC, datetime
 
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .. import db
@@ -177,6 +177,15 @@ class SqlStore:
 
     def job_by_id(self, ident):
         return self.session.get(Job, ident)
+
+    def claim_dispatch(self, owner, ts):
+        # Keep the job immediately claimable by the worker. The atomic update
+        # deduplicates API retries and polls until the worker has its own lease.
+        changed = self.session.execute(update(Job).where(
+            Job.user_id == owner, Job.expires <= ts - 125
+        ).values(expires=ts - 5).execution_options(synchronize_session=False))
+        self.commit()
+        return changed.rowcount > 0
 
     def due_jobs(self, ts):
         return self.session.execute(select(Job.id, Job.user_id).where(

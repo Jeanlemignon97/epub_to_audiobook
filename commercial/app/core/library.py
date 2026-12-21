@@ -64,6 +64,11 @@ class Library:
     parse: Callable
     clock: Callable
     clean: Callable
+    wake: Callable | None = None
+
+    def wake_pending(self, owner, books):
+        if self.wake and any(b.status in {"queued", "running"} for b in books):
+            self.wake(owner)
 
     def active(self, user):
         if user.expires_at <= self.clock():
@@ -87,7 +92,9 @@ class Library:
         self.store.commit()
 
     def list_books(self, user):
-        return self.store.library(user.id)
+        books = self.store.library(user.id)
+        self.wake_pending(user.id, books)
+        return books
 
     def _legacy_match(self, user, parsed):
         # Older books have no EPUB on disk. Check all retained content before
@@ -308,6 +315,7 @@ class Library:
         receipt, replay = claim(self.store, self.clock(), user, key, "convert/" + ident,
                                 dict(voice=voice, start=start, end=end))
         if replay:
+            self.wake_pending(user.id, [book])
             return book
         self.check_voice(voice)
         job = self.store.job(ident)
@@ -323,4 +331,5 @@ class Library:
             raise Failure("invalid", str(exc)) from None
         receipt.result = book.id
         self.store.commit()
+        self.wake_pending(user.id, [book])
         return book

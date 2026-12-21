@@ -1,12 +1,13 @@
 import os
 import httpx
 
+from .. import beta
 from .payments import local, return_url
 from ..core.errors import DeliveryFailed
 
 
 def send_mail(user, message, subject, text):
-    if local():
+    if local() or beta.enabled():
         return
     text += "\n" + return_url()
     sender, token = os.environ["MAIL_FROM"], os.environ["MAIL_API_KEY"]

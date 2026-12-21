@@ -2,6 +2,10 @@
 
 Le convertisseur personnel continue à fonctionner indépendamment sur le port 7860. Ce dossier contient la version web installable de lecture. Le nom Liséo est provisoire.
 
+## Essayer en ligne
+
+La [bêta sur invitation](INVITATIONS.md) utilise le pilote synchronisé avec Google WaveNet, sans paiement. Le déploiement avec Stripe en mode test reste distinct.
+
 ## Essayer sur le Mac
 
 Depuis la racine du dépôt, lancez la commande suivante avec Python 3.11 et Node 22.23 ou ultérieur.

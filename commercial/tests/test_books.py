@@ -718,3 +718,50 @@ def test_timeline_only_in_authorized_chapter_text_and_replaced_on_voice_change(c
     assert client.get(path).json()["status"] == "ready"
     assert client.get(url).json()["timeline"]["method"] == "estimated"
     assert available(client) == quota - len(text)
+
+
+def test_invite_only_grants_once_blocks_purchases_and_deduplicates_wake(client, monkeypatch):
+    owner = str(uuid4())
+    clock = [1_800_000_000]
+    monkeypatch.setattr(db, "now", lambda: clock[0])
+    monkeypatch.setattr(composition, "now", db.now)
+    monkeypatch.setenv("MODE", "cloud")
+    monkeypatch.setenv("BETA_USER_IDS", owner)
+    monkeypatch.setenv("LISEO_INVITE_ONLY", "1")
+    monkeypatch.setattr(auth, "MODE", "cloud")
+    monkeypatch.setattr(auth, "verify", lambda token: (token, "reader@example.test"))
+    monkeypatch.setattr(storage, "_cloud", lambda: False)
+    start = Mock()
+    monkeypatch.setattr(composition.cloud_jobs, "dispatch", start)
+
+    assert client.get(LIB).status_code == 401
+    client.headers["authorization"] = "Bearer " + str(uuid4())
+    assert client.get(LIB).status_code == 403
+    client.headers["authorization"] = "Bearer " + owner
+    status = client.get(API + "/account").json()
+    assert status["available"] == 400_000 and status["monthly_price_cents"] == 0
+    assert status["topups"] == [] and not status["local"] and not status["admin"]
+    assert client.post(API + "/checkout", json=dict(product="200", request_id=str(uuid4()))).status_code == 404
+    assert client.post(API + "/portal", headers={"Idempotency-Key": str(uuid4())},
+                       json={"cancel_pending": True}).status_code == 404
+    assert client.post(API + "/webhooks/stripe").status_code == 404
+
+    ident = upload(client)
+    order = dict(voice="fr-FR-Wavenet-G", start=0, end=0)
+    key = {"Idempotency-Key": str(uuid4())}
+    for headers in (key, key, {}):
+        assert client.post(ident + "/convert", json=order, headers=headers).status_code == 200
+    assert available(client) == 399_500
+    assert client.get(LIB).json()[0]["status"] == "queued"
+    start.assert_called_once_with()
+    clock[0] += 121
+    client.get(LIB)
+    assert start.call_count == 2  # recover a missing launch without charging again
+    assert composition.worker().run()
+    assert client.get(LIB).json()[0]["status"] == "ready"
+    assert available(client) == 399_500
+    clock[0] = status["expires_at"] + 1
+    assert available(client) == 0
+    with db.SessionLocal() as session:
+        credit = session.query(db.Credit).one()
+        assert credit.cents == 0 and credit.remaining == 399_500

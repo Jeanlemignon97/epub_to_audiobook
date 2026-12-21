@@ -2,12 +2,14 @@
 from .ledger import Ledger
 
 
-def provision(ledger: Ledger, owner: str, email: str, *, demo: bool):
+def provision(ledger: Ledger, owner: str, email: str, *, demo: bool, invited: bool = False):
     store = ledger.store
     user = store.reader(owner)
     if user is None:
         user, created = store.create_reader(owner, email)
-        if created and demo:
+        if created and invited:
+            ledger.invite(user)
+        elif created and demo:
             ledger.ensure_account(user)
         store.commit()
     elif user.email != email:

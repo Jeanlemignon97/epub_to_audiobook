@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   active,
+  inviteOnly,
   local,
   euros,
   message,
@@ -59,64 +60,81 @@ export function Plan({
       <div className="split">
         <div className="flow">
           <section className="panel flow">
-            <h2>Essentiel</h2>
-            <strong>{euros(a.monthly_price_cents / 100)} par mois</strong>
-            <p>
-              {number(a.monthly_allowance)} caractères par mois, soit environ{" "}
-              {Math.floor(minutes / 60)} h{" "}
-              {String(minutes % 60).padStart(2, "0")} d’audio. Le solde mensuel
-              ne se reporte pas.
-            </p>
-            <p>
-              {a.local ? "Dans la version hébergée, " : ""}
-              Google WaveNet G est incluse en français, C et D en anglais.
-            </p>
-            {ok ? (
+            {inviteOnly ? (
               <>
+                <h2>Bêta privée</h2>
                 <strong className="accent">
                   {number(a.available)} caractères disponibles
                 </strong>
                 <p>
-                  {number(a.monthly)} du forfait et {number(a.packs)} de
-                  recharges.
+                  {ok ? "Accès jusqu’au " : "Essai terminé le "}
+                  {date(a.expires_at)}. Aucun paiement ni renouvellement
+                  automatique.
                 </p>
-                <p>
-                  {a.cancel_pending
-                    ? "Accès maintenu jusqu’au "
-                    : "Renouvellement prévu le "}
-                  {date(a.expires_at)}
-                </p>
+                <p>Voix Google WaveNet G en français, C et D en anglais.</p>
               </>
             ) : (
-              <p>
-                {a.expires_at
-                  ? "Abonnement expiré le " + date(a.expires_at) + "."
-                  : "Aucun abonnement actif."}
-              </p>
+              <>
+                <h2>Essentiel</h2>
+                <strong>{euros(a.monthly_price_cents / 100)} par mois</strong>
+                <p>
+                  {number(a.monthly_allowance)} caractères par mois, soit
+                  environ {Math.floor(minutes / 60)} h{" "}
+                  {String(minutes % 60).padStart(2, "0")} d’audio. Le solde
+                  mensuel ne se reporte pas.
+                </p>
+                <p>
+                  {a.local ? "Dans la version hébergée, " : ""}
+                  Google WaveNet G est incluse en français, C et D en anglais.
+                </p>
+                {ok ? (
+                  <>
+                    <strong className="accent">
+                      {number(a.available)} caractères disponibles
+                    </strong>
+                    <p>
+                      {number(a.monthly)} du forfait et {number(a.packs)} de
+                      recharges.
+                    </p>
+                    <p>
+                      {a.cancel_pending
+                        ? "Accès maintenu jusqu’au "
+                        : "Renouvellement prévu le "}
+                      {date(a.expires_at)}
+                    </p>
+                  </>
+                ) : (
+                  <p>
+                    {a.expires_at
+                      ? "Abonnement expiré le " + date(a.expires_at) + "."
+                      : "Aucun abonnement actif."}
+                  </p>
+                )}
+                <Button
+                  disabled={busy}
+                  onClick={() => pay(ok ? "portal" : "essential")}
+                >
+                  {ok
+                    ? a.local
+                      ? a.cancel_pending
+                        ? "Annuler la résiliation"
+                        : "Résilier en fin de période"
+                      : "Abonnement, factures et résiliation"
+                    : "Activer Essentiel en mode test"}
+                </Button>
+                {!ok && !a.local && a.expires_at > 0 && (
+                  <Button
+                    variant="quiet"
+                    disabled={busy}
+                    onClick={() => pay("portal")}
+                  >
+                    Factures et moyen de paiement
+                  </Button>
+                )}
+                {note && <p role="status">{note}</p>}
+                <Notice error={error} />
+              </>
             )}
-            <Button
-              disabled={busy}
-              onClick={() => pay(ok ? "portal" : "essential")}
-            >
-              {ok
-                ? a.local
-                  ? a.cancel_pending
-                    ? "Annuler la résiliation"
-                    : "Résilier en fin de période"
-                  : "Abonnement, factures et résiliation"
-                : "Activer Essentiel en mode test"}
-            </Button>
-            {!ok && !a.local && a.expires_at > 0 && (
-              <Button
-                variant="quiet"
-                disabled={busy}
-                onClick={() => pay("portal")}
-              >
-                Factures et moyen de paiement
-              </Button>
-            )}
-            {note && <p role="status">{note}</p>}
-            <Notice error={error} />
           </section>
           {a.azure_price_cents > 0 && (
             <section className="flow">
@@ -155,33 +173,38 @@ export function Plan({
           )}
         </div>
         <section className="flow">
-          <h2>Recharges facultatives</h2>
-          <p>
-            Après le forfait, vos recharges sont utilisées de la plus ancienne à
-            la plus récente. Elles restent valables douze mois, même si vous
-            interrompez votre abonnement.
-          </p>
-          {a.topups.map(({ product: id, characters, cents }) => (
-            <Button
-              variant="quiet"
-              disabled={!ok || busy}
-              key={id}
-              onClick={() => pay(id)}
-            >
-              WaveNet · {number(characters)} caractères · {euros(cents / 100)}
-            </Button>
-          ))}
-          <p>
-            Un abonnement actif est nécessaire pour acheter ou utiliser les
-            recharges. Aucun dépassement automatique.
-          </p>
+          {!inviteOnly && (
+            <>
+              <h2>Recharges facultatives</h2>
+              <p>
+                Après le forfait, vos recharges sont utilisées de la plus
+                ancienne à la plus récente. Elles restent valables douze mois,
+                même si vous interrompez votre abonnement.
+              </p>
+              {a.topups.map(({ product: id, characters, cents }) => (
+                <Button
+                  variant="quiet"
+                  disabled={!ok || busy}
+                  key={id}
+                  onClick={() => pay(id)}
+                >
+                  WaveNet · {number(characters)} caractères ·{" "}
+                  {euros(cents / 100)}
+                </Button>
+              ))}
+              <p>
+                Un abonnement actif est nécessaire pour acheter ou utiliser les
+                recharges. Aucun dépassement automatique.
+              </p>
+            </>
+          )}
           <h2>Mes données</h2>
           <p>
             Votre bibliothèque est privée. Vous pouvez supprimer chaque livre à
             tout moment. Après expiration, les livres, le texte, l’audio et la
-            progression sont suspendus pendant 120 jours puis supprimés. Nous
-            vous prévenons aux jours 90 et 113. Réactivez avant la suppression
-            pour tout retrouver.
+            progression sont suspendus pendant 120 jours puis supprimés.{" "}
+            {!inviteOnly &&
+              "Nous vous prévenons aux jours 90 et 113. Réactivez avant la suppression pour tout retrouver."}
           </p>
           {a.expires_at > 0 && !ok && (
             <p>Échéance de conservation · {date(a.expires_at + 120 * 86400)}</p>

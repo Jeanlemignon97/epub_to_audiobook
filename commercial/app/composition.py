@@ -2,8 +2,8 @@
 import os
 from contextlib import contextmanager
 
-from . import db, media, storage
-from .adapters import mail, payments, supabase
+from . import beta, db, media, storage
+from .adapters import cloud_jobs, mail, payments, supabase
 from .adapters.sql import SqlStore
 from .core.commerce import Commerce
 from .core.identity import provision
@@ -41,7 +41,7 @@ def verify(token):
 
 
 def reader(session, owner, email, demo):
-    return provision(ledger(session), owner, email, demo=demo)
+    return provision(ledger(session), owner, email, demo=demo, invited=beta.enabled())
 
 
 def commerce(session):
@@ -58,7 +58,14 @@ def worker():
 
 
 def library(session):
-    return Library(SqlStore(session), storage, media, media.parse_epub, db.now, worker().clean)
+    store = SqlStore(session)
+
+    def wake(owner):
+        if store.claim_dispatch(owner, now()):
+            cloud_jobs.dispatch()
+
+    return Library(store, storage, media, media.parse_epub, db.now, worker().clean,
+                   wake=wake if beta.enabled() else None)
 
 
 def maintenance():
@@ -79,7 +86,10 @@ def _redact(event, hint):
 
 
 def setup():
-    payments.check_config()
+    if beta.enabled():
+        beta.validate()
+    else:
+        payments.check_config()
     storage.validate_config()
     media.validate_config()
     db.init_db()

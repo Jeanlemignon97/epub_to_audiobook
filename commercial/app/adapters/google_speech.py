@@ -65,7 +65,7 @@ def _result(response):
 
 def check_voice():
     """Only list voices. Never send text, even when retried."""
-    if not local_project():
+    if not local_project() and os.getenv("MODE") != "cloud":
         raise Failure("invalid", "Un projet Google Cloud est requis pour cet essai.")
     url = _ENDPOINT + "/voices?languageCode=fr-FR"
     try:

@@ -875,3 +875,82 @@ test("Minuterie en temps réel, changement, annulation et arrêt à zéro", asyn
     .poll(() => audioTag.evaluate((a: HTMLAudioElement) => a.paused))
     .toBe(true);
 });
+
+test("Bêta privée sur invitation, sans inscription ni paiement", async ({
+  page,
+}) => {
+  const origin = "http://127.0.0.1:5185";
+  let sent = false;
+  await page.route("https://demo.supabase.co/**", (r) => {
+    const req = r.request();
+    if (req.method() === "POST") {
+      const url = new URL(req.url());
+      expect(url.pathname).toBe("/auth/v1/otp");
+      expect(url.searchParams.get("redirect_to")).toBe(origin + "/");
+      expect(req.postDataJSON().create_user).toBe(false);
+      expect(req.postDataJSON().code_challenge).toBeTruthy();
+      sent = true;
+    }
+    return r.fulfill({
+      json: {},
+      headers: {
+        "access-control-allow-origin": "*",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-headers":
+          req.headers()["access-control-request-headers"] || "*",
+      },
+    });
+  });
+  await page.goto(origin);
+  const input = page.getByLabel("Adresse e-mail");
+  await expect(input).toBeVisible();
+  await input.focus();
+  for (const scale of [1, 1.3]) {
+    for (const [w, h] of [...sizes, [320, 350]]) await check(page, w, h, scale);
+  }
+  await input.fill("invite@example.test");
+  await page.getByText("Recevoir un lien de connexion").click();
+  await expect(page.getByText(/Consultez vos e-mails/)).toBeVisible();
+  expect(sent).toBe(true);
+  await check(page, 320, 640, 1.3);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "sb-demo-auth-token",
+      JSON.stringify({
+        user: { id: "reader" },
+        access_token: "mock-access",
+        refresh_token: "mock-refresh",
+        token_type: "bearer",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      }),
+    ),
+  );
+  await page.route("**/api/v1/**", (r) => {
+    const endpoint = new URL(r.request().url()).pathname.split("/").pop();
+    if (endpoint === "session") return r.fulfill({ status: 204 });
+    return r.fulfill({
+      json:
+        endpoint === "account"
+          ? {
+              ...account,
+              admin: false,
+              local: false,
+              topups: [],
+              monthly_price_cents: 0,
+            }
+          : [],
+    });
+  });
+  await page.goto(origin + "/#account");
+  await page.reload();
+  await expect(page.getByText("Mon compte", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(/Aucun paiement ni renouvellement/),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Recharges|Résilier|Stripe|Simuler|Factures/),
+  ).toHaveCount(0);
+  for (const scale of [1, 1.3]) {
+    for (const [w, h] of sizes) await check(page, w, h, scale);
+  }
+});

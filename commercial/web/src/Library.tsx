@@ -15,6 +15,7 @@ import { Button } from "./ui/button";
 import { Back, Cover, Notice, Wave } from "./ui/parts";
 import {
   active,
+  inviteOnly,
   request,
   clock,
   number,
@@ -137,13 +138,17 @@ export function Library({ books, account, go, refresh }: ShelfProps) {
               : "Votre premier livre audio"}
           </h2>
           <p>
-            {account.expires_at
-              ? "Vos livres sont conservés pendant 120 jours après la fin de votre abonnement."
-              : "Avec Essentiel, convertissez " +
-                number(account.monthly_allowance) +
-                " caractères par mois et réécoutez vos livres à volonté."}
+            {inviteOnly
+              ? "Votre essai est terminé. Votre bibliothèque reste conservée pendant 120 jours."
+              : account.expires_at
+                ? "Vos livres sont conservés pendant 120 jours après la fin de votre abonnement."
+                : "Avec Essentiel, convertissez " +
+                  number(account.monthly_allowance) +
+                  " caractères par mois et réécoutez vos livres à volonté."}
           </p>
-          <Button onClick={() => go("account")}>Voir mon abonnement</Button>
+          <Button onClick={() => go("account")}>
+            {inviteOnly ? "Mon compte" : "Voir mon abonnement"}
+          </Button>
         </div>
       ) : !books.length ? (
         <section className="welcome panel">
@@ -393,7 +398,8 @@ export function Prepare({
     request<Voice[]>("/voices")
       .then((v) => {
         list(v);
-        if (account.local && v[0]?.id === "fr-FR-Wavenet-G") to(0);
+        if ((account.local || inviteOnly) && v[0]?.id === "fr-FR-Wavenet-G")
+          to(0);
         select((id) => v.find((i) => i.id === id)?.id || v[0]?.id || "");
       })
       .catch((e) => fail(message(e)));
@@ -493,7 +499,9 @@ export function Prepare({
                 ? azureLocked
                   ? "Pack Azure · " + azureOffer(account)
                   : "Pack Azure"
-                : "Incluse dans Essentiel"}
+                : inviteOnly
+                  ? "Incluse dans l’essai"
+                  : "Incluse dans Essentiel"}
             </p>
           )}
           {googleTrial && (
@@ -598,9 +606,13 @@ export function Prepare({
             <>
               <p>
                 Il vous manque {number(-left)} caractères. Réduisez la sélection
-                ou choisissez une recharge.
+                {inviteOnly ? "." : " ou choisissez une recharge."}
               </p>
-              <Button onClick={() => go("account")}>Voir les recharges</Button>
+              {!inviteOnly && (
+                <Button onClick={() => go("account")}>
+                  Voir les recharges
+                </Button>
+              )}
             </>
           ) : (
             <>

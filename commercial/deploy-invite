@@ -1,0 +1,73 @@
+#!/bin/bash
+# Paris pilot. Requires an existing isolated project, repository, runtime identity
+# and versioned secret. No persistent Docker login or local credentials copied.
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+project=liseo-audio
+region=europe-west9
+if [[ "${CLOUDSDK_CORE_PROJECT:-}" != "$project" ]]; then
+  echo 'Sélectionnez le projet Google dédié à Liséo.' >&2; exit 1
+fi
+: "${BETA_VERSION:?Version du secret requise}"
+[[ "$BETA_VERSION" =~ ^[1-9][0-9]*$ ]]
+tmp_beta=$(mktemp -d)
+trap 'rm -rf "$tmp_beta"' EXIT
+registry=$region-docker.pkg.dev
+img=$registry/$project/liseo-beta/liseo:$(date -u +%Y%m%d%H%M%S)
+sa=liseo-beta@$project.iam.gserviceaccount.com
+job=liseo-beta-queue
+common=(--project "$project" --region "$region")
+runtime=("${common[@]}" --image "$img" --service-account "$sa" --memory 2Gi --cpu 1
+   --command=python --set-secrets="LISEO_BETA_CONFIG=liseo-beta-runtime:$BETA_VERSION"
+   --set-env-vars="MODE=cloud,LISEO_QUEUE=projects/$project/locations/$region/jobs/$job")
+(
+  source .env.auth
+  export VITE_SUPABASE_URL="$SUPABASE_URL" VITE_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+  cd web
+  VITE_LOCAL=false VITE_LOCAL_AUTH=false VITE_INVITE_ONLY=true npm run build
+)
+ctx=$tmp_beta/context
+mkdir -p "$ctx/app"
+cp requirements.txt "$ctx/"
+openssl x509 -in .env.pg.crt -out "$ctx/ca.pem"
+cp -R web/dist "$ctx/static"
+find app -type f -name '*.py' -exec sh -c 'mkdir -p "$1/$(dirname "$2")"; cp "$2" "$1/$2"' sh "$ctx" {} \;
+# The temporary build directory stays private. Only non-secret runtime files
+# need read/traversal permission for the container's unprivileged user.
+chmod -R u=rwX,go=rX "$ctx/app" "$ctx/static"
+chmod 644 "$ctx/ca.pem"
+sed '/^USER reader/i\
+COPY ca.pem ./.env.pg.crt\
+COPY static ./static
+' Dockerfile > "$ctx/Dockerfile"
+mkdir "$tmp_beta/auth"
+docker build --platform linux/amd64 --provenance=false -t "$img" "$ctx"
+docker run --rm --platform linux/amd64 --network=none "$img" python -c \
+  'from pathlib import Path; import app.beta; assert all(Path(p).read_bytes() for p in (".env.pg.crt","static/index.html"))'
+printf '{"credHelpers":{"%s":"gcloud"}}' "$registry" > "$tmp_beta/auth/config.json"
+docker --config "$tmp_beta/auth" push "$img"
+# Smoke tests only list voices, check the bucket and enforce database privileges.
+gcloud run jobs deploy liseo-beta-check "${runtime[@]}" --args=-m,app.beta,check \
+    --tasks=1 --max-retries=0 --task-timeout=3m --execute-now --wait
+gcloud run jobs deploy "$job" "${runtime[@]}" --args=-m,app.beta,job --tasks=1 \
+    --max-retries=1 --task-timeout=4h
+gcloud run jobs add-iam-policy-binding "$job" "${common[@]}" \
+    --member="serviceAccount:$sa" --role=roles/run.invoker >/dev/null
+# Keep the initial deployment behind IAM until identity checks have passed.
+gcloud run deploy liseo-beta "${runtime[@]}" --args=-m,app.beta,api --concurrency=6 \
+    --min-instances=0 --max-instances=2 --timeout=5m --quiet
+gcloud run services describe liseo-beta "${common[@]}" --format='value(status.url)'
+# Once a day, even with no traffic, apply the 120-day retention policy and
+# recover abandoned jobs. Only a job invocation, no book data, crosses Scheduler.
+action=create
+header=--headers
+if gcloud scheduler jobs describe liseo-beta-daily --project="$project" --location="$region" >/dev/null 2>&1; then
+    action=update
+    header=--update-headers
+fi
+gcloud scheduler jobs "$action" http liseo-beta-daily --project="$project" --location="$region" \
+    --schedule='10 3 * * *' --time-zone=UTC --http-method=POST \
+    --uri="https://run.googleapis.com/v2/projects/$project/locations/$region/jobs/${job}:run" \
+    --oauth-service-account-email="$sa" --message-body='{}' "$header=Content-Type=application/json" \
+    --max-retry-attempts=1 --min-backoff=300s --max-backoff=600s >/dev/null

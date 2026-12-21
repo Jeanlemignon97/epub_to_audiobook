@@ -64,6 +64,15 @@ class Ledger:
                                  expires=period_end, remaining=amount)
         self.notify(user, "payment", receipt)
 
+    def invite(self, user):
+        """One free period for an invited reader. Never renew on sign-in."""
+        receipt = "invite:" + user.id
+        if not user.expires_at and not self.store.paid(receipt):
+            ts = self.clock()
+            user.expires_at = ts + 30 * DAY
+            self.store.record_credit(receipt=receipt, user_id=user.id, product="essential",
+                                     cents=0, purchased=ts, expires=user.expires_at, remaining=MONTHLY)
+
     def ensure_account(self, user):
         if not user.expires_at:
             ts = self.clock()

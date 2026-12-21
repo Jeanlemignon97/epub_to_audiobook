@@ -10,6 +10,7 @@ import {
 import {
   auth,
   authTrial,
+  inviteOnly,
   r2Pilot,
   base,
   local,
@@ -173,13 +174,15 @@ function Workspace({ logout }: { logout: () => void }) {
       </header>
       <main className="shell flow">
         <div className="testmode">
-          {r2Pilot
-            ? "Stockage privé R2 en Europe · Paiements simulés"
-            : authTrial
-              ? "Bibliothèque locale · Paiements simulés"
-              : account.local
-                ? "Version personnelle · Paiements simulés"
-                : "Bêta privée · Paiements de test"}
+          {inviteOnly
+            ? "Bêta privée · Aucun paiement"
+            : r2Pilot
+              ? "Stockage privé R2 en Europe · Paiements simulés"
+              : authTrial
+                ? "Bibliothèque locale · Paiements simulés"
+                : account.local
+                  ? "Version personnelle · Paiements simulés"
+                  : "Bêta privée · Paiements de test"}
         </div>
         {error && (
           <div className="actions">
