@@ -37,6 +37,12 @@ Dans **Livres**, choisissez **Lire le livre** pour consulter le texte sans déma
 - Le bouton de signet enregistre le passage et l’instant audio indépendamment. Les signets se trouvent sous le lecteur.
 - **Pages de l’édition** apparaît si le livre fournit des repères exploitables, par exemple une liste EPUB 3, des marques de saut de page ou des cibles NCX en EPUB 2. Une page de l’éditeur peut occuper plusieurs feuilles. Vérifiez que la référence correspond bien à votre édition avant de la citer. Sans repère, le lecteur présente le chapitre et le pourcentage de progression. Si le livre a été importé avec une version antérieure, importer de nouveau le même fichier permet de récupérer ses repères lorsque le texte est identique. Aucune synthèse n’est nécessaire.
 
+### Prononciation des références bibliques
+
+Les voix françaises de Liséo développent les citations au moment de créer un extrait ou une piste. La voix lit « Actes 1:4-7 » comme « Actes un, versets quatre à sept » et « Actes 8:5.8 » comme « Actes huit, versets cinq et huit ». « Psaume 89:19b » précise la partie B. Le nom du livre ou son abréviation doit accompagner les chiffres. La fonctionnalité traite la notation, sans vérifier l’existence du verset dans une édition particulière.
+
+Le lecteur conserve le texte, les repères et le décompte de caractères de l’EPUB. La durée estimée du surlignage tient compte des mots prononcés. Le fournisseur vocal reçoit le texte développé, qui peut être plus long. Une piste déjà créée reste inchangée et une demande identique réutilise la piste existante.
+
 ### Fonctionnement de la synchronisation
 
 La route privée de texte du chapitre renvoie aussi les repères de la piste active. Chaque repère associe une position en points de code Unicode dans le chapitre à un temps en millisecondes depuis le début de la piste. L’API distingue trois méthodes.

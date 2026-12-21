@@ -134,7 +134,8 @@ class Worker:
                                               on_progress=partial(self.progress, claim, index, started))
                 duration = self.speech.duration(data)
                 try:
-                    timeline = by_pause(texts[index], duration, self.speech.pauses(data))
+                    timeline = by_pause(texts[index], duration, self.speech.pauses(data),
+                                        voice=book.voice)
                 except Exception:
                     # Optional analysis must never cause a paid synthesis to be retried.
                     log.warning("Chapter timings unavailable, using estimated positions")

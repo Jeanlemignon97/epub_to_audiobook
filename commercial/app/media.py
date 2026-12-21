@@ -17,6 +17,7 @@ from . import personal
 from .adapters import google_speech
 from .adapters.audio_timing import pauses
 from .core.errors import Failure, LeaseLost
+from .core.scripture import for_speech
 from .narration.domain import AZURE, AZURE_IDS, WAVENET
 from .narration.progress import Progress, track_parts
 from .epub_reader import parse_epub
@@ -116,6 +117,9 @@ def synthesize(text: str, voice: str, *, on_progress: Progress | None = None,
                trial: bool = False) -> bytes:
     if voice not in {v["id"] for v in voices(trial=trial)} or not text.strip() or len(text) > 60_000:
         raise ValueError("Texte ou voix invalide.")
+    # Voice-specific pronunciation happens after the source length check and
+    # before provider chunking. The displayed text and quota stay unchanged.
+    text = for_speech(text, voice)
     if voice.startswith("edge-"):
         try:
             return personal.synthesize(text, voice.removeprefix("edge-"), on_progress)

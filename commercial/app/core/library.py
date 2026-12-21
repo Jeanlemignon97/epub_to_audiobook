@@ -10,6 +10,7 @@ from .errors import Failure
 from .receipts import claim
 from .ledger import Ledger
 from .timing import estimate
+from .scripture import preview_text
 from .ports import Book, Objects, Reader, Speech, Store
 
 MAX_UPLOAD = 32 * 1024 * 1024
@@ -288,7 +289,7 @@ class Library:
         self.store.stage(path, receipt.expires)
         self.store.commit()
         try:
-            excerpt = self.objects.texts(prefix(book))[index][:430]
+            excerpt = preview_text(self.objects.texts(prefix(book))[index], voice)
             raw = self.speech.synthesize(excerpt, voice)
             self.objects.put(path, raw, "audio/mpeg")
         except Exception as exc:

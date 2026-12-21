@@ -5,6 +5,8 @@ from bisect import bisect_left, bisect_right
 from difflib import SequenceMatcher
 from itertools import accumulate
 
+from .scripture import french, references
+
 _BREAK = re.compile(r"""[.!?…]+(?:[ \t]*[»”’"')\]]+[.!?…]*)?(?=\s|$)|[。！？]+""")
 _ABBR = re.compile(r"(?:\b(?:M|Mme|Mlle|Pr|Dr|St|Ste|Mr|Mrs|Ms|Prof|p|pp|ex|cf|vol|chap)|\b[A-Z])\.$")
 _TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
@@ -35,11 +37,22 @@ def _weight(s):
     return max(3, len(s.strip()) + 3 * s.count(",") + 5 * s.count(":") + 4 * s.count(";"))
 
 
-def _plan(text, duration):
-    offsets = list(starts(text))
+def _plan(text, duration, voice=None):
+    # Keep EPUB positions. The spoken form can be longer, and periods inside a
+    # citation (e.g. "Jn. 3:16") must not start a new highlighted sentence.
+    refs = list(references(text)) if french(voice) else []
+    positions = [r.start for r in refs]
+    offsets = []
+    for offset in starts(text):
+        i = bisect_left(positions, offset)
+        if i == 0 or offset >= refs[i-1].end:
+            offsets.append(offset)
     spans = list(zip(offsets, offsets[1:] + [len(text)]))
     # Approximate the length of a pause in characters when no waveform exists.
     weights = [_weight(text[a:b]) + (14 if "\n" in text[b-2:b] else 8) for a, b in spans]
+    for ref in refs:
+        i = bisect_right(offsets, ref.start) - 1
+        weights[i] += _weight(ref.spoken) - _weight(text[ref.start:ref.end])
     elapsed = list(accumulate(weights, initial=0))
     return offsets, [round(x * duration / max(1, elapsed[-1])) for x in elapsed]
 
@@ -55,14 +68,14 @@ def estimate(text, seconds):
     return _timeline("estimated", offsets, times)
 
 
-def by_pause(text, seconds, gaps):
+def by_pause(text, seconds, gaps, *, voice=None):
     """Match expected speech lengths to the ends of measured pauses.
 
     A bounded beam handles extra breaths and missing silences without forcing
     every subsequent sentence one pause ahead or behind. Scores are additive.
     """
     duration = round(seconds * 1000)
-    offsets, plan = _plan(text, duration)
+    offsets, plan = _plan(text, duration, voice)
     cuts = [(t, width) for t, width in gaps if width >= 140 and 0 < t < duration - 100]
     if not cuts or len(offsets) < 2 or len(offsets) > 4000:
         return _timeline("estimated", offsets, plan)
