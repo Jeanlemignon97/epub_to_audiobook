@@ -90,6 +90,9 @@ class Guard:
                 response["X-Content-Type-Options"] = "nosniff"
                 response["Cross-Origin-Resource-Policy"] = "same-origin"
                 if beta.enabled():
+                    if (scope["path"].startswith(("/assets/", "/demo/"))
+                            and message["status"] in (200, 206, 304)):
+                        response["Cache-Control"] = "public, max-age=3600"
                     response["Referrer-Policy"] = "no-referrer"
                     response["Permissions-Policy"] = "microphone=(), camera=(), geolocation=()"
                     response["X-Robots-Tag"] = "noindex, nofollow"

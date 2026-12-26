@@ -22,6 +22,8 @@ import {
   type State,
   type Prefs,
 } from "./api";
+import { Demo } from "./Demo";
+import { DiscoveryAccount } from "./api";
 import { Login } from "./Login";
 import { Library, Import, Prepare } from "./Library";
 import { Reader } from "./Reader";
@@ -240,6 +242,7 @@ function cleanMedia() {
 }
 
 function App() {
+  const [visitor, setVisitor] = useState<string>();
   const [linkFailed, setLinkFailed] = useState(false);
   const [uid, identify] = useState<string | null | undefined>(
     local ? "local" : auth ? undefined : null,
@@ -257,6 +260,7 @@ function App() {
         setLinkFailed(!session);
       }
       if (!session) {
+        setVisitor(undefined);
         identify(null);
         fail("");
         if (event === "SIGNED_OUT") localStorage.setItem(pendingLogout, "1");
@@ -264,6 +268,7 @@ function App() {
         return;
       }
       const owner = session.user.id;
+      setVisitor((v) => (v === owner ? v : undefined));
       setLinkFailed(false);
       identify((previous) => (previous === owner ? previous : undefined));
       function open() {
@@ -273,12 +278,18 @@ function App() {
             await request("/session", "POST");
             if (seq === version) {
               localStorage.removeItem(pendingLogout);
+              setVisitor(undefined);
               identify(owner);
               fail("");
             }
           })
           .catch((e) => {
-            if (seq === version) fail(message(e));
+            if (seq !== version) return;
+            if (e instanceof DiscoveryAccount) {
+              setVisitor(owner);
+              identify(owner);
+              fail("");
+            } else fail(message(e));
           });
       }
       // Avoid re-entering the Supabase auth lock inside its callback.
@@ -313,12 +324,31 @@ function App() {
       </main>
     );
   if (uid === undefined) return <main className="shell">Connexion…</main>;
+  if (visitor && uid === visitor)
+    return <Demo key={uid} visitor={uid} leave={logout} />;
   return uid ? (
     <Workspace key={uid} logout={logout} />
   ) : (
     <Login linkFailed={linkFailed} />
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+function Entry() {
+  const [demo, show] = useState(location.hash === "#demo");
+  useEffect(() => {
+    const change = () => show(location.hash === "#demo");
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
+  return demo ? (
+    <Demo
+      leave={() => {
+        location.hash = "";
+      }}
+    />
+  ) : (
+    <App />
+  );
+}
+createRoot(document.getElementById("root")!).render(<Entry />);
 if (import.meta.env.PROD && "serviceWorker" in navigator)
   navigator.serviceWorker.register("/sw.js");

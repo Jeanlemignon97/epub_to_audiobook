@@ -1,5 +1,5 @@
 import { PageView } from "./PageView";
-import { useChapter } from "./useChapter";
+import { useChapter, type TextResponse } from "./useChapter";
 import { passage, secondsAt } from "./sync";
 import { useSleepTimer } from "./useSleepTimer";
 import { pagination } from "./pages";
@@ -27,6 +27,8 @@ import { base, clock, message, type Book, type State, type Prefs } from "./api";
 
 type Props = {
   book: Book;
+  sample?: TextResponse[];
+  backLabel?: string;
   readOnly: boolean;
   opening: boolean;
   prefs: Prefs;
@@ -36,6 +38,8 @@ type Props = {
 };
 export function Reader({
   book,
+  sample,
+  backLabel = "Bibliothèque",
   readOnly,
   opening,
   prefs,
@@ -101,7 +105,10 @@ export function Reader({
   }
   const pinned = pages.pinned(state);
   const visible = pinned == null ? index : pages.locate(pinned);
-  const content = useChapter(path + "/chapters/" + visible + "/text");
+  const content = useChapter(
+    path + "/chapters/" + visible + "/text",
+    sample?.[visible],
+  );
   const timeline = content.current?.timeline;
   const active =
     pinned == null && track.ready
@@ -207,11 +214,12 @@ export function Reader({
       update({ page: null, anchor }, true);
     }
     showOnly(!only);
-    history.replaceState(
-      null,
-      "",
-      "#reader/" + book.id + (!only ? "/read" : ""),
-    );
+    if (!sample)
+      history.replaceState(
+        null,
+        "",
+        "#reader/" + book.id + (!only ? "/read" : ""),
+      );
   }
   function playback() {
     if (playing) ref.current?.pause();
@@ -260,7 +268,7 @@ export function Reader({
             close();
           }}
         >
-          <span className="control-label">Bibliothèque</span>
+          <span className="control-label">{backLabel}</span>
         </Back>
         <div className="reader-title">
           <Cover book={book} />
@@ -349,7 +357,7 @@ export function Reader({
         <audio
           ref={ref}
           preload={only ? "none" : "metadata"}
-          src={base + url + "/audio"}
+          src={sample ? "/demo/" + index + ".mp3" : base + url + "/audio"}
           onError={() =>
             fail(
               "Piste indisponible. Vérifiez votre connexion et rouvrez ce livre.",

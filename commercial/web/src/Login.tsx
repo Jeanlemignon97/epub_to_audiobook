@@ -97,6 +97,33 @@ export function Login({ linkFailed }: { linkFailed: boolean }) {
       </div>
       <form onSubmit={submit} className="panel flow">
         <h2>Accéder à ma bibliothèque</h2>
+        {inviteOnly && !sent && (
+          <>
+            {auth && (
+              <Button
+                type="button"
+                disabled={pending}
+                onClick={(e) => submit(e, true)}
+              >
+                Continuer avec Google
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="quiet"
+              disabled={pending}
+              onClick={() => {
+                location.hash = "demo";
+              }}
+            >
+              Écouter la démo sans compte
+            </Button>
+            <p>
+              Google crée votre compte découverte à la première connexion. La
+              conversion de livres reste sur invitation.
+            </p>
+          </>
+        )}
         {!auth ? (
           <p role="alert">La connexion n’est pas encore configurée.</p>
         ) : (
@@ -117,7 +144,7 @@ export function Login({ linkFailed }: { linkFailed: boolean }) {
                 {sent
                   ? "Consultez vos e-mails. Ouvrez le dernier lien reçu dans ce navigateur sur cet appareil."
                   : inviteOnly
-                    ? "Bêta privée. Utilisez l’adresse e-mail de votre invitation."
+                    ? "Lien par e-mail réservé aux membres de l’équipe."
                     : "Utilisez l’adresse de votre compte Supabase. Le premier lien crée votre compte Liséo."}
               </p>
             )}

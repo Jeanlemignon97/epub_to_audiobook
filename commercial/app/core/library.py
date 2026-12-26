@@ -10,7 +10,8 @@ from .errors import Failure
 from .receipts import claim
 from .ledger import Ledger
 from .timing import estimate
-from .scripture import preview_text
+from . import repair
+from .scripture import french, preview_text, references
 from .ports import Book, Objects, Reader, Speech, Store
 
 MAX_UPLOAD = 32 * 1024 * 1024
@@ -330,6 +331,85 @@ class Library:
             raise Failure("conflict", "Conversion déjà en cours.") from None
         except ValueError as exc:
             raise Failure("invalid", str(exc)) from None
+        receipt.result = book.id
+        self.store.commit()
+        self.wake_pending(user.id, [book])
+        return book
+
+    def _repair_plan(self, book, index):
+        part = chapter(book, index)
+        if not part["ready"]:
+            raise Failure("missing", "Ce chapitre n’a pas encore de piste.")
+        info = part.get("repair")
+        if info:
+            state = "corrected" if info["corrected"] else "original"
+            return dict(state=state, revision=repair.signature(part, []),
+                        count=info["count"], skipped=info["skipped"], characters=0), []
+        voice = part.get("voice") or ""
+        summary = dict(state="unsupported", revision="", count=0, skipped=0, characters=0)
+        if not french(voice) or voice not in {v["id"] for v in self.voices()}:
+            return summary, []
+        if part.get("pronunciation"):
+            return dict(summary, state="current"), []
+        text = self.objects.texts(prefix(book))[index]
+        total = sum(1 for _ in references(text))
+        if not total:
+            return dict(summary, state="none"), []
+        if (part.get("timeline") or {}).get("method") not in {"words", "pauses"}:
+            return dict(summary, state="unsafe", skipped=total), []
+        audio = self.objects.read(prefix(book) + part["file"])
+        cuts = repair.plan(text, part, self.speech.pauses(audio))
+        count = sum(c.count for c in cuts)
+        return dict(state="available" if cuts else "unsafe", revision=repair.signature(part, cuts),
+                    count=count, skipped=total-count,
+                    characters=sum(map(len, repair.snippets(text, cuts)))), cuts
+
+    def repair_quote(self, user, ident, index):
+        self.active(user)
+        return self._repair_plan(self.book(user, ident), index)[0]
+
+    def repair_audio(self, user, ident, index, side):
+        self.active(user)
+        book = self.book(user, ident)
+        info = chapter(book, index).get("repair")
+        if not info or side not in ("before", "after"):
+            raise Failure("missing", "Comparaison indisponible.")
+        fragment = info[side]
+        return AudioTrack(self.objects, prefix(book) + fragment["file"], fragment["size"])
+
+    def repair_chapter(self, user, ident, index, key, revision, action):
+        user = self.store.lock(user.id)
+        self.active(user)
+        book = self.book(user, ident)
+        part = chapter(book, index)
+        receipt, replay = claim(self.store, self.clock(), user, key, "repair/" + ident,
+                                dict(index=index, revision=revision, action=action))
+        if replay:
+            self.wake_pending(user.id, [book])
+            return book
+        job = self.store.job(ident)
+        if job:
+            pending = job.pending[0]
+            if not (action == "correct" and isinstance(pending, dict)
+                    and pending["chapter"] == index and pending["revision"] == revision):
+                raise Failure("conflict", "Un traitement est déjà en cours pour ce livre.")
+        elif action in ("restore", "apply"):
+            info = part.get("repair")
+            if not info or repair.signature(part, []) != revision:
+                raise Failure("conflict", "La piste a changé. Actualisez la comparaison.")
+            if info["corrected"] != (action == "apply"):
+                repair.swap(book, index)
+        elif action == "correct":
+            quote, cuts = self._repair_plan(book, index)
+            if not cuts or revision != quote["revision"]:
+                raise Failure("conflict", "La piste a changé. Relancez l’analyse.")
+            job_id, amount = uid(), quote["characters"]
+            Ledger(self.store, self.clock).reserve(user, job_id, amount, azure=part["voice"] in AZURE_IDS)
+            task = dict(chapter=index, revision=revision, cuts=cuts, skipped=quote["skipped"])
+            self.store.enqueue(id=job_id, book_id=ident, user_id=user.id, total=amount, pending=[task])
+            book.status, book.progress, book.error, book.eta = "queued", 0, None, None
+        else:
+            raise Failure("invalid", "Action inconnue.")
         receipt.result = book.id
         self.store.commit()
         self.wake_pending(user.id, [book])

@@ -1,3 +1,4 @@
+import { Pronunciation } from "./Pronunciation";
 import { pagination } from "./pages";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -257,6 +258,13 @@ export function Library({ books, account, go, refresh }: ShelfProps) {
                           {playable(b) ? "Voix et chapitres" : "Préparer"}
                           <ChevronRight />
                         </Button>
+                      )}
+                      {playable(b) && (
+                        <Pronunciation
+                          book={b}
+                          account={account}
+                          refresh={refresh}
+                        />
                       )}
                       <Button
                         disabled={busy}

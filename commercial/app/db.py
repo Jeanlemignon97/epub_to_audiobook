@@ -176,7 +176,7 @@ class Job(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
     book_id: Mapped[str] = mapped_column(ForeignKey("books.id"), unique=True)
     created: Mapped[int] = mapped_column(BigInteger, default=now)
-    pending: Mapped[list] = mapped_column(JSON)
+    pending: Mapped[list] = mapped_column(JSON)  # Chapter indices or a single repair plan
     total: Mapped[int]
     used: Mapped[int] = mapped_column(default=0)
     lease: Mapped[str | None]

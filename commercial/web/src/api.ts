@@ -35,6 +35,8 @@ export const auth =
       })
     : null;
 
+export class DiscoveryAccount extends Error {}
+
 export async function request<T = void>(
   path: string,
   method = "GET",
@@ -65,6 +67,14 @@ export async function request<T = void>(
     keepalive: path.endsWith("/state") || path.endsWith("/reading"),
   });
   if (!r.ok) {
+    // Only the session endpoint can classify a verified, non-invited account.
+    if (
+      inviteOnly &&
+      path === "/session" &&
+      r.status === 403 &&
+      r.headers.get("X-Liseo-Access") === "discovery"
+    )
+      throw new DiscoveryAccount();
     if (
       (r.status < 500 && !r.headers.has("Retry-After")) ||
       r.headers.get("Idempotency-Status") === "failed"

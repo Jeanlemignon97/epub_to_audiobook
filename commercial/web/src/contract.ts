@@ -91,6 +91,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/books/{id}/chapters/{index}/repair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Repair Quote */
+        get: operations["repair_quote_api_v1_books__id__chapters__index__repair_get"];
+        put?: never;
+        /** Repair Chapter */
+        post: operations["repair_chapter_api_v1_books__id__chapters__index__repair_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{id}/chapters/{index}/repair/{side}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Repair Audio */
+        get: operations["repair_audio_api_v1_books__id__chapters__index__repair__side__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/books/{id}/chapters/{index}/text": {
         parameters: {
             query?: never;
@@ -482,6 +517,32 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** RepairAction */
+        RepairAction: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "correct" | "restore" | "apply";
+            /** Revision */
+            revision: string;
+        };
+        /** RepairQuote */
+        RepairQuote: {
+            /** Characters */
+            characters: number;
+            /** Count */
+            count: number;
+            /** Revision */
+            revision: string;
+            /** Skipped */
+            skipped: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "corrected" | "original" | "unsafe" | "unsupported" | "none" | "current";
+        };
         /** Report */
         Report: {
             /** Active */
@@ -808,6 +869,128 @@ export interface operations {
             path: {
                 id: string;
                 index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mpeg": string;
+                };
+            };
+            /** @description Partial Content */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mpeg": string;
+                };
+            };
+            /** @description Plage invalide */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repair_quote_api_v1_books__id__chapters__index__repair_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepairQuote"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repair_chapter_api_v1_books__id__chapters__index__repair_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepairAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repair_audio_api_v1_books__id__chapters__index__repair__side__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                id: string;
+                index: number;
+                side: "before" | "after";
             };
             cookie?: never;
         };

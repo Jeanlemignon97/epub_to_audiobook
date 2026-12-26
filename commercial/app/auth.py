@@ -61,7 +61,8 @@ def identity(credentials: HTTPAuthorizationCredentials | None) -> tuple[str, str
     if not verified:
         raise unauthorized
     if not _invited(verified[0]):
-        raise HTTPException(403, "La bêta privée est réservée aux comptes invités.")
+        raise HTTPException(403, "La bêta privée est réservée aux comptes invités.",
+                            headers={"X-Liseo-Access": "discovery"})
     return verified
 
 

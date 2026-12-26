@@ -6,6 +6,7 @@ from typing import Callable
 
 from ..narration.domain import AZURE_IDS
 from ..narration.progress import estimate
+from . import repair
 from .errors import Failure, LeaseLost
 from .ledger import Ledger
 from .timing import by_pause
@@ -81,11 +82,15 @@ class Worker:
                 store.commit()
                 return False
             book = store.find(user.id, job.book_id)
-            old = book.chapters[index]
+            old = dict(book.chapters[index])
+            if info := old.pop("repair", None):
+                for item in ("other", "before", "after"):
+                    store.stage(prefix(book) + info[item]["file"], self.clock())
+                    book.size -= info[item]["size"]
             if old.get("file"):
                 store.stage(prefix(book) + old["file"], self.clock())
             chapters = list(book.chapters)
-            chapters[index] = dict(old, ready=True, file=filename, size=len(audio),
+            chapters[index] = dict(old, ready=True, file=filename, size=len(audio), pronunciation=1,
                                    duration=duration, voice=book.voice, timeline=timeline)
             book.chapters = chapters
             book.size += len(audio) - old.get("size", 0)
@@ -115,9 +120,63 @@ class Worker:
             if done:
                 # Only chapter_done changes the reservation or publishes a track.
                 book = store.find(claim.user_id, claim.book_id)
-                partial_chars = book.chapters[index]["characters"] * done // total
+                amount = job.total if isinstance(index, dict) else book.chapters[index]["characters"]
+                partial_chars = amount * done // total
                 book.progress, book.eta = estimate(
                     job.used + partial_chars, job.total, claim.used, self.clock() - started)
+            store.commit()
+
+    def repair_chapter(self, claim, book, task, texts, started):
+        index = task["chapter"]
+        part = book.chapters[index]
+        cuts = [repair.Cut(*row) for row in task["cuts"]]
+        text, voice = texts[index], part["voice"]
+        unique = repair.snippets(text, cuts)
+        if (not cuts or repair.signature(part, cuts) != task["revision"]
+                or sum(map(len, unique)) != claim.total):
+            raise Failure("conflict", "La piste a changé. Relancez l’analyse.")
+        original = self.objects.read(prefix(book) + part["file"])
+        clips = {}
+        done = 0
+        for line in unique:
+            self.progress(claim, task, started, done, claim.total + 1)
+            clips[line] = self.speech.synthesize(line, voice)
+            done += len(line)
+        self.progress(claim, task, started, done, claim.total + 1)
+        edits = ((cut, clips[text[cut.start:cut.end]]) for cut in cuts)
+        audio, before, after, spans = self.speech.splice(original, edits)
+        duration = self.speech.duration(audio)
+        predicted = part["duration"] + (spans[-1][3] - spans[-1][1]) / 1000
+        if abs(predicted - duration) > .1:
+            raise Failure("invalid", "Durée incohérente. La piste d’origine a été conservée.")
+        timeline = repair.retime(part["timeline"], spans, cuts)
+        files = {k: dict(file=uid()+".mp3", size=len(data)) for k, data in
+                 (("full", audio), ("before", before), ("after", after))}
+        with self.factory() as store:
+            for item in files.values():
+                store.stage(prefix(book) + item["file"], self.clock()+LEASE)
+            store.commit()
+            for name, data in (("full", audio), ("before", before), ("after", after)):
+                self.objects.put(prefix(book) + files[name]["file"], data, "audio/mpeg")
+            user = store.lock(claim.user_id)
+            job = store.job_by_id(claim.id)
+            if not self.owns_chapter(job, claim, task):
+                raise LeaseLost
+            current = store.find(user.id, job.book_id)
+            parts = list(current.chapters)
+            if parts[index]["file"] != part["file"]:
+                raise Failure("conflict", "Piste modifiée pendant la correction.")
+            info = dict(corrected=True, other=part, spans=spans, count=sum(c.count for c in cuts),
+                        skipped=task["skipped"], before=files["before"], after=files["after"])
+            parts[index] = dict(part, **files["full"], timeline=timeline, duration=duration, repair=info)
+            current.chapters = parts
+            repair.update_positions(current, index, spans)
+            for item in files.values():
+                store.publish(prefix(book) + item["file"], self.clock())
+                current.size += item["size"]
+            job.used = job.total
+            store.generation(user.id, job.used, voice in AZURE_IDS)
+            self.finish(store, user, job, current)
             store.commit()
 
     def run(self):
@@ -130,6 +189,9 @@ class Worker:
         try:
             texts = self.objects.texts(prefix(book))
             for index in claim.pending:
+                if isinstance(index, dict):
+                    self.repair_chapter(claim, book, index, texts, started)
+                    break
                 data = self.speech.synthesize(texts[index], book.voice,
                                               on_progress=partial(self.progress, claim, index, started))
                 duration = self.speech.duration(data)
@@ -147,6 +209,8 @@ class Worker:
         except Exception as exc:
             log.warning("Chapter conversion interrupted")
             detail = str(exc) if isinstance(exc, Failure) else "Conversion interrompue. Réessayez les chapitres manquants."
+            if isinstance(claim.pending[0], dict) and not isinstance(exc, Failure):
+                detail = "Correction interrompue. La piste d’origine a été conservée."
             with self.factory() as store:
                 user = store.lock(claim.user_id)
                 job = store.job_by_id(claim.id)

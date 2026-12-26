@@ -909,7 +909,12 @@ test("Bêta privée sur invitation, sans inscription ni paiement", async ({
     for (const [w, h] of [...sizes, [320, 350]]) await check(page, w, h, scale);
   }
   await input.fill("invite@example.test");
-  await page.getByText("Recevoir un lien de connexion").click();
+  const sendLink = page.getByText("Recevoir un lien de connexion");
+  await sendLink.evaluate((el) =>
+    el.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  await expect(sendLink).toBeInViewport({ ratio: 0.99 });
+  await sendLink.click({ timeout: 6000 });
   await expect(page.getByText(/Consultez vos e-mails/)).toBeVisible();
   expect(sent).toBe(true);
   await check(page, 320, 640, 1.3);
@@ -953,4 +958,123 @@ test("Bêta privée sur invitation, sans inscription ni paiement", async ({
   for (const scale of [1, 1.3]) {
     for (const [w, h] of sizes) await check(page, w, h, scale);
   }
+});
+
+test("Démo publique, lecture réelle sans API privée ni conversion", async ({
+  page,
+}) => {
+  const paths: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/v1/")) paths.push(r.url());
+  });
+  await page.goto("http://127.0.0.1:5185/");
+  await expect(page.getByText("Continuer avec Google")).toBeVisible();
+  await page.getByText("Écouter la démo sans compte").click();
+  await expect(
+    page.getByRole("heading", { name: "La traversée" }),
+  ).toBeVisible();
+  for (const scale of [1, 1.3])
+    for (const [w, h] of sizes) await check(page, w, h, scale);
+  const audio = page.locator("audio");
+  await expect(audio).toHaveAttribute("src", "/demo/0.mp3");
+  await page.getByRole("button", { name: "Lecture", exact: true }).click();
+  await expect
+    .poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime))
+    .toBeGreaterThan(0.25);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.reload();
+  await expect
+    .poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime))
+    .toBeGreaterThan(0.2);
+  expect(paths).toEqual([]);
+});
+
+test("Découverte Google sans accès à la bibliothèque privée", async ({
+  page,
+}) => {
+  await page.goto("http://127.0.0.1:5185/");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "sb-demo-auth-token",
+      JSON.stringify({
+        user: { id: "guest" },
+        access_token: "mock",
+        refresh_token: "dummy",
+        token_type: "bearer",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      }),
+    ),
+  );
+  const paths: string[] = [];
+  await page.route("**/api/v1/**", (r) => {
+    paths.push(new URL(r.request().url()).pathname);
+    return r.fulfill({
+      status: 403,
+      headers: { "X-Liseo-Access": "discovery" },
+      json: { detail: "Accès découverte" },
+    });
+  });
+  await page.reload();
+  await expect(page.getByText(/Compte découverte/)).toBeVisible();
+  await expect(page.getByText("Me déconnecter")).toBeVisible();
+  expect(paths).toEqual(["/api/v1/session"]);
+});
+
+test("Versets, devis, comparaison, retour et relance sur toutes les tailles", async ({
+  page,
+}) => {
+  (await mock(page))();
+  let state = "available";
+  const actions: string[] = [];
+  await page.route("**/chapters/0/repair", (r) => {
+    if (state === "error")
+      return r.fulfill({
+        status: 503,
+        json: { detail: "Analyse momentanément indisponible." },
+      });
+    if (r.request().method() === "POST") {
+      const action = r.request().postDataJSON().action;
+      actions.push(action);
+      state = action === "restore" ? "original" : "corrected";
+      return r.fulfill({ json: book });
+    }
+    return r.fulfill({
+      json: {
+        state,
+        revision: "b".repeat(64),
+        count: 10,
+        skipped: 1,
+        characters: 98,
+      },
+    });
+  });
+  await page.goto("/");
+  const open = page.getByText("Corriger la prononciation").first();
+  await open.click();
+  const correct = page.getByText("Corriger les versets");
+  await expect(correct).toBeVisible();
+  for (const scale of [1, 1.3])
+    for (const [w, h] of sizes) await check(page, w, h, scale);
+  await correct.click();
+  await expect(page.getByLabel("Après correction")).toHaveCount(1);
+  await expect(page.getByLabel("Avant correction")).toHaveCount(1);
+  for (const scale of [1, 1.3])
+    for (const [w, h] of sizes) {
+      await check(page, w, h, scale);
+      const rect = await page.getByLabel("Après correction").boundingBox();
+      expect(rect!.x + rect!.width).toBeLessThanOrEqual(w - 11);
+    }
+  await page.getByText("Restaurer l’original").click();
+  await page.getByText("Réactiver la correction").click();
+  await expect(page.getByText("Restaurer l’original")).toBeVisible();
+  expect(actions).toEqual(["correct", "restore", "apply"]);
+  await page.getByText("Fermer la comparaison").click();
+  state = "error";
+  await open.click();
+  await expect(page.getByText("Relancer l’analyse")).toBeVisible();
+  await check(page, 320, 640, 1.3);
+  state = "unsafe";
+  await page.getByText("Relancer l’analyse").click();
+  await expect(page.getByText(/La piste reste intacte/)).toBeVisible();
+  await check(page, 320, 640, 1.3);
 });

@@ -71,6 +71,19 @@ class Convert(BaseModel):
     end: int = Field(ge=0)
 
 
+class RepairQuote(BaseModel):
+    state: Literal["available", "corrected", "original", "unsafe", "unsupported", "none", "current"]
+    revision: str
+    count: int
+    skipped: int
+    characters: int
+
+
+class RepairAction(BaseModel):
+    action: Literal["correct", "restore", "apply"]
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class PrintPage(BaseModel):
     label: str
     offset: int
@@ -194,7 +207,10 @@ def media_object(id: str, index: int, books: Books, user: MediaReader,
             responses={200: MP3, 206: MP3, 416: {"description": "Plage invalide"}})
 def audio(id: str, index: int, books: Books, user: MediaReader,
           byte_range: str | None = Header(None, alias="Range")):
-    track = books.audio(user, id, index)
+    return _stream(books.audio(user, id, index), byte_range)
+
+
+def _stream(track, byte_range):
     headers = {"Accept-Ranges": "bytes"}
     if not byte_range:
         return Response(track.read(), media_type="audio/mpeg", headers=headers)
@@ -220,3 +236,19 @@ def preview(id: str, data: Preview, books: Books, user: Reader, key: Key):
 @router.post("/books/{id}/convert")
 def convert(id: str, data: Convert, books: Books, user: Reader, key: Key) -> Book:
     return books.convert(user, id, key, data.voice, data.start, data.end)
+
+@router.get("/books/{id}/chapters/{index}/repair")
+def repair_quote(id: str, index: int, books: Books, user: Reader) -> RepairQuote:
+    return RepairQuote(**books.repair_quote(user, id, index))
+
+
+@router.post("/books/{id}/chapters/{index}/repair")
+def repair_chapter(id: str, index: int, data: RepairAction, books: Books, user: Reader, key: Key) -> Book:
+    return books.repair_chapter(user, id, index, key, data.revision, data.action)
+
+
+@router.get("/books/{id}/chapters/{index}/repair/{side}", response_class=Response,
+            responses={200: MP3, 206: MP3, 416: {"description": "Plage invalide"}})
+def repair_audio(id: str, index: int, side: Literal["before", "after"], books: Books, user: MediaReader,
+                 byte_range: str | None = Header(None, alias="Range")):
+    return _stream(books.repair_audio(user, id, index, side), byte_range)

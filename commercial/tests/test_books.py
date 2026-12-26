@@ -310,7 +310,12 @@ def test_remote_session(client, monkeypatch):
     assert c.post(API + "/session", headers={"Authorization": "Bearer fake"}).status_code == 401
     monkeypatch.setenv("BETA_USER_IDS", "")
     monkeypatch.setenv("ADMIN_USER_IDS", "")
-    assert c.post(API + "/session", headers={"Authorization": "Bearer valid"}).status_code == 403
+    guest = c.post(API + "/session", headers={"Authorization": "Bearer valid"})
+    assert guest.status_code == 403 and guest.headers["X-Liseo-Access"] == "discovery"
+    assert "set-cookie" not in guest.headers
+    for suffix in ("/audio", "/repair", "/repair/before"):
+        assert c.get(book + "/chapters/0" + suffix,
+                     headers={"Authorization": "Bearer valid"}).status_code == 403
     monkeypatch.setenv("BETA_USER_IDS", auth.LOCAL_ID)
     res = c.post(API + "/session", headers={"Authorization": "Bearer valid"})
     assert res.status_code == 204 and "HttpOnly" in res.headers["set-cookie"]
@@ -765,3 +770,105 @@ def test_invite_only_grants_once_blocks_purchases_and_deduplicates_wake(client, 
     with db.SessionLocal() as session:
         credit = session.query(db.Credit).one()
         assert credit.cents == 0 and credit.remaining == 399_500
+
+
+def old_recording(client, monkeypatch):
+    line = "Jean 3:16"
+    text = line + "\n\n" + line
+    monkeypatch.setattr(media, "parse_epub", lambda _: dict(
+        title="Essai", author="Auteur", cover=None, chapters=[dict(title="I", text=text)]))
+    monkeypatch.setattr(media, "pauses", lambda _: [(2000, 500)])
+    monkeypatch.setattr(media, "duration", lambda data: 5 if data == b"fixed" else 4)
+    path = upload(client)
+    assert client.post(path + "/convert", json=dict(ORDER, end=0)).status_code == 200
+    assert composition.worker().run()
+    root = path + "/chapters/0"
+    assert client.get(root + "/repair").json()["state"] == "current"
+    with db.SessionLocal.begin() as s:
+        book = s.get(db.Book, path.split("/")[-1])
+        part = dict(book.chapters[0])
+        part.pop("pronunciation")
+        part["timeline"] = dict(method="pauses", words=[], sentences=[
+            dict(ms=0, offset=0), dict(ms=2000, offset=11)])
+        book.chapters = [part]
+    return root
+
+
+def test_repair_deduplicates_charge_and_reversibly_moves_bookmarks(client, monkeypatch):
+    c = client
+    root = old_recording(c, monkeypatch)
+    original = c.get(root + "/audio").content
+    url = root + "/repair"
+    point = dict(chapter=0, position=3)
+    assert c.put(root.split("/chapters")[0]+"/reading",
+                 json=dict(point, bookmarks=[point])).status_code == 200
+    quote = c.get(url).json()
+    assert (quote["state"], quote["count"], quote["characters"]) == ("available", 2, 9)
+    synth = Mock(return_value=b"replacement")
+    monkeypatch.setattr(media, "synthesize", synth)
+    def splice(audio, edits):
+        assert audio == original and len(list(edits)) == 2
+        return b"fixed", b"before", b"after", [[0, 1750, 0, 2250], [1750, 4000, 2250, 5000]]
+    monkeypatch.setattr(media, "splice", splice)
+    before = available(c)
+    data = dict(action="correct", revision=quote["revision"])
+    key = {"Idempotency-Key": str(uuid4())}
+    assert c.post(url, json=dict(data, revision="a"*64)).status_code == 409
+    for headers in [key, key, {}]:
+        assert c.post(url, json=data, headers=headers).status_code == 200
+    assert composition.worker().run() and not composition.worker().run()
+    synth.assert_called_once_with("Jean 3:16", "local-fr")
+    assert available(c) == before - 9
+    assert c.post(url, json=data, headers=key).status_code == 200
+    assert c.get(root + "/audio").content == b"fixed"
+    assert c.get(url + "/before", headers={"Range":"bytes=0-2"}).content == b"bef"
+    assert c.get(url + "/after").content == b"after"
+    state = c.get(LIB).json()[0]["state"]
+    assert state["position"] > 3 and state["position"] == state["bookmarks"][0]["position"]
+    for action, expected in [("restore", original), ("apply", b"fixed")]:
+        revision = c.get(url).json()["revision"]
+        assert c.post(url, json=dict(action=action, revision=revision)).status_code == 200
+        assert c.get(root + "/audio").content == expected
+        if action == "restore":
+            assert c.get(LIB).json()[0]["state"]["position"] == 3
+    assert available(c) == before - 9 and not composition.worker().run()
+
+
+def test_repair_skips_unreliable_cuts_and_keeps_original_on_error(client, monkeypatch):
+    root = old_recording(client, monkeypatch)
+    url = root + "/repair"
+    old = client.get(root + "/audio").content
+    before = available(client)
+    with monkeypatch.context() as m:
+        m.setattr(media, "pauses", lambda _: [])
+        assert client.get(url).json()["state"] == "unsafe"
+        assert client.post(url, json=dict(action="correct", revision="a"*64)).status_code == 409
+        assert available(client) == before
+    quote = client.get(url).json()
+    monkeypatch.setattr(media, "splice", Mock(side_effect=ValueError("truncated")))
+    assert client.post(url, json=dict(action="correct", revision=quote["revision"])).status_code == 200
+    assert composition.worker().run()
+    assert client.get(root + "/audio").content == old
+    assert client.get(url + "/after").status_code == 404
+    assert available(client) == before
+
+
+def test_discovery_does_not_create_paid_rights_for_300_verified_users(client, monkeypatch):
+    # Simulate the identity provider only. No emails, external accounts or real conversions.
+    monkeypatch.setattr(auth, "MODE", "cloud")
+    monkeypatch.setenv("BETA_USER_IDS", str(uuid4()))
+    monkeypatch.setenv("ADMIN_USER_IDS", "")
+    users = {str(uuid4()): (str(uuid4()), f"guest{n}@example.test") for n in range(300)}
+    monkeypatch.setattr(auth, "verify", users.get)
+
+    def visit(token):
+        response = client.post(API + "/session", headers={"Authorization": "Bearer " + token})
+        assert response.status_code == 403
+        assert response.headers["X-Liseo-Access"] == "discovery"
+        assert "set-cookie" not in response.headers
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        list(pool.map(visit, users))
+    with db.SessionLocal() as s:
+        assert s.query(db.Account).count() == 0
+        assert s.query(db.Job).count() == 0

@@ -41,6 +41,18 @@ sed '/^USER reader/i\
 COPY ca.pem ./.env.pg.crt\
 COPY static ./static
 ' Dockerfile > "$ctx/Dockerfile"
+# Optional offline rebuild with the project's already-built dependency layer.
+# Refuse to reuse it if the platform or the pinned requirements have changed.
+if [[ "${LISEO_CACHED_BASE:-0}" == 1 ]]; then
+    base=liseo-invite-base:latest
+    [[ "$(docker image inspect "$base" --format '{{.Architecture}}')" == amd64 ]]
+    docker run --rm --network=none --platform linux/amd64 "$base" cat requirements.txt | cmp - requirements.txt
+    {
+        echo "FROM $base"
+        sed -n '/^COPY app /,$p' "$ctx/Dockerfile"
+    } > "$tmp_beta/cached"
+    mv "$tmp_beta/cached" "$ctx/Dockerfile"
+fi
 mkdir "$tmp_beta/auth"
 docker build --platform linux/amd64 --provenance=false -t "$img" "$ctx"
 docker run --rm --platform linux/amd64 --network=none "$img" python -c \
@@ -55,8 +67,8 @@ gcloud run jobs deploy "$job" "${runtime[@]}" --args=-m,app.beta,job --tasks=1 \
 gcloud run jobs add-iam-policy-binding "$job" "${common[@]}" \
     --member="serviceAccount:$sa" --role=roles/run.invoker >/dev/null
 # Keep the initial deployment behind IAM until identity checks have passed.
-gcloud run deploy liseo-beta "${runtime[@]}" --args=-m,app.beta,api --concurrency=6 \
-    --min-instances=0 --max-instances=2 --timeout=5m --quiet
+gcloud run deploy liseo-beta "${runtime[@]}" --args=-m,app.beta,api --concurrency=40 \
+    --min-instances=0 --max-instances=4 --timeout=5m --quiet
 gcloud run services describe liseo-beta "${common[@]}" --format='value(status.url)'
 # Once a day, even with no traffic, apply the 120-day retention policy and
 # recover abandoned jobs. Only a job invocation, no book data, crosses Scheduler.

@@ -4,7 +4,7 @@ Le convertisseur personnel continue à fonctionner indépendamment sur le port 7
 
 ## Essayer en ligne
 
-La [bêta sur invitation](INVITATIONS.md) utilise le pilote synchronisé avec Google WaveNet, sans paiement. Le déploiement avec Stripe en mode test reste distinct.
+Le [guide de présentation](INVITATIONS.md) détaille les accès. Le chemin `/#demo` ouvre un livre audio de démonstration sans compte. La connexion Google crée un compte découverte. Les conversions Google WaveNet restent sur invitation, sans paiement. Le déploiement avec Stripe en mode test reste distinct.
 
 ## Essayer sur le Mac
 
@@ -25,6 +25,12 @@ Ouvrez [la bibliothèque locale](http://127.0.0.1:5173/). L’API écoute unique
 Le lancement personnel avec `./commercial/dev` propose **Henri (Microsoft Edge)** en premier, ainsi que Denise et Guy. Les extraits et chapitres choisis avec une voix Edge sont envoyés à Microsoft pour la synthèse, sans clé personnelle. Pour changer la narration d’un livre existant, ouvrez **Livres**, puis **Voix et chapitres**. Le lecteur garde les pistes déjà enregistrées jusqu’à ce que vous décidiez de les remplacer.
 
 Les voix système restent disponibles hors ligne. Pour désactiver entièrement Edge, lancez `PERSONAL_EDGE=0 ./commercial/dev`. Le mode local fonctionne sans authentification. Ne publiez pas ces ports et ne les ouvrez pas à votre réseau. La base SQLite se trouve dans `commercial/data/library.db`, les textes, couvertures et MP3 privés dans `commercial/data/objects/`. La version commerciale lit les MP3 par chapitre. Continuez à utiliser le convertisseur personnel pour exporter un M4B vers Apple Books. La copie de l’EPUB importé n’est pas conservée. Le lecteur nécessite une connexion au serveur, même une fois installé.
+
+## Corriger une ancienne piste en français
+
+Dans **Livres**, choisissez **Corriger la prononciation** puis le chapitre. Liséo repère les références bibliques et recherche les pauses qui permettent de les isoler. Consultez le nombre de caractères avant de confirmer. Une référence répétée à l’identique dans les passages sélectionnés ne nécessite qu’une seule synthèse. Quand une citation fait partie d’une phrase courte, la retouche peut inclure cette phrase pour éviter de couper un mot.
+
+Les extraits **Avant correction** et **Après correction** sont accessibles sous le livre. **Restaurer l’original** puis **Réactiver la correction** conservent les signets sans nouvelle facturation. Une nouvelle conversion complète de ce chapitre avec une autre voix remplace les deux versions. Le texte EPUB reste inchangé. Sans repères fiables ou sans la voix d’origine, les passages concernés restent intacts.
 
 ## Lire et retrouver un passage
 
