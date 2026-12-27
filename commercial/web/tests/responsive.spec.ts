@@ -233,18 +233,17 @@ async function check(page: Page, width: number, height: number, scale: number) {
   expect(defects, page.url() + " " + width + " scale " + scale).toEqual([]);
   const last = page.locator("button:visible").last();
   if (await last.count()) {
-    // WebKit can finish an orientation change or insert a validation notice
-    // between scrolling and measuring. Require the whole target to fit.
-    await expect
-      .poll(async () =>
-        last.evaluate((el) => {
-          el.scrollIntoView({ block: "center", behavior: "instant" });
-          const { top, bottom } = el.getBoundingClientRect();
-          return top >= 0 && bottom <= innerHeight - 10;
-        }),
-      )
-      .toBe(true);
-    await expect(last).toBeInViewport({ ratio: 1 });
+    // WebKit can scroll back to the focused field after an orientation change.
+    // Retry the scroll and both visibility checks together once the viewport settles.
+    await expect(async () => {
+      const fits = await last.evaluate((el) => {
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+        const { top, bottom } = el.getBoundingClientRect();
+        return top >= 0 && bottom <= innerHeight - 10;
+      });
+      expect(fits).toBe(true);
+      await expect(last).toBeInViewport({ ratio: 1, timeout: 500 });
+    }).toPass({ timeout: 12000 });
   }
 }
 for (const scale of [1, 1.3])
