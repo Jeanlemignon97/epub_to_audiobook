@@ -21,9 +21,9 @@ La bêta utilise les données du pilote PostgreSQL et R2. Elle ne copie pas les 
 
 ## Ouvrir les dix places de la bêta
 
-1. Partagez [la démo publique](https://liseo-beta-158653750284.europe-west9.run.app/#demo). Chaque personne peut écouter le livre proposé, puis se connecter avec Google et choisir **Demander l’accès à la bêta**.
+1. Partagez [la démo publique](https://liseo-beta-158653750284.europe-west9.run.app/#demo). Chaque personne peut écouter le livre proposé, puis se connecter avec Google et ouvrir **Mon compte → Demander à convertir mes livres**.
 2. Ouvrez [l’administration Liséo](https://liseo-beta-158653750284.europe-west9.run.app/#admin) avec le compte propriétaire. Dans **Demandes**, sélectionnez **Autoriser** sur la ligne de la personne, vérifiez l’adresse puis choisissez **Confirmer**.
-3. Une fois la demande approuvée, la personne choisit **Ouvrir ma bibliothèque**. **Vérifier mon accès** permet de vérifier immédiatement la décision. Le résultat apparaît dans Liséo.
+3. Une fois la demande approuvée, la personne choisit **Ouvrir ma bibliothèque**. **Vérifier mon accès** permet de vérifier immédiatement la décision. Le résultat apparaît dans **Mon compte**. Le lecteur y trouve aussi son offre actuelle et l’annonce de la future formule Premium.
 
 Le tableau affiche les inscriptions confirmées, les demandes et les places disponibles. Dix lecteurs peuvent convertir en plus du propriétaire. La première admission accorde 400 000 caractères pour 30 jours. Depuis le même écran, le propriétaire peut ajuster le solde restant, prolonger un accès ou le suspendre pour libérer une place. La base conserve ces décisions. Une nouvelle connexion ou un double clic sur la même confirmation ne crédite pas de nouveau le compte.
 

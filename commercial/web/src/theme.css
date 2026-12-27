@@ -1013,3 +1013,9 @@ select {
 @container (min-width:64rem) {
   .admission-metrics { grid-template-columns:repeat(6,minmax(0,1fr)) }
 }
+
+.discovery-account {
+  max-width: 46rem;
+  width: 100%;
+  margin-inline: auto;
+}

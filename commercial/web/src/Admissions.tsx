@@ -457,26 +457,42 @@ export function ApplyForBeta() {
   }, [state]);
   const ready = state === "active" || state === "owner";
   return (
-    <div className="flow">
+    <section className="panel flow">
+      <h2>{ready ? "Conversion gratuite activée" : "Découverte gratuite"}</h2>
+      <p>Vous pouvez lire et écouter le livre de démonstration.</p>
+      {state === "discovery" && (
+        <p>
+          Pour convertir vos propres livres, demandez une invitation. Une fois
+          acceptée, elle vous donne 400 000 caractères pour 30 jours,
+          gratuitement.
+        </p>
+      )}
       <div className="actions">
         {ready ? (
-          <Button onClick={() => location.reload()}>
+          <Button
+            onClick={() => {
+              location.hash = "home";
+              location.reload();
+            }}
+          >
             Ouvrir ma bibliothèque
           </Button>
         ) : state === "discovery" ? (
           <Button disabled={busy} onClick={() => void load(true)}>
-            Demander l’accès à la bêta
+            Demander à convertir mes livres
           </Button>
         ) : (
           <>
             <span role="status">
               {state === "pending"
-                ? "Demande envoyée · En attente de validation"
+                ? "Demande envoyée. Votre invitation à convertir vos livres est en attente de validation."
                 : state === "expired"
-                  ? "Accès expiré"
+                  ? "Votre période de conversion gratuite est terminée."
                   : state === "suspended"
-                    ? "Accès suspendu"
-                    : "Vérification de l’accès…"}
+                    ? "Votre accès à la conversion est suspendu."
+                    : error
+                      ? ""
+                      : "Vérification de votre accès…"}
             </span>
             <Button disabled={busy} variant="quiet" onClick={() => void load()}>
               Vérifier mon accès
@@ -485,6 +501,6 @@ export function ApplyForBeta() {
         )}
       </div>
       <Notice error={error} />
-    </div>
+    </section>
   );
 }

@@ -29,6 +29,7 @@ type Props = {
   book: Book;
   sample?: TextResponse[];
   backLabel?: string;
+  onFinished?: () => void;
   readOnly: boolean;
   opening: boolean;
   prefs: Prefs;
@@ -40,6 +41,7 @@ export function Reader({
   book,
   sample,
   backLabel = "Bibliothèque",
+  onFinished,
   readOnly,
   opening,
   prefs,
@@ -397,6 +399,7 @@ export function Reader({
             else {
               play(false);
               flush();
+              onFinished?.();
             }
           }}
         />

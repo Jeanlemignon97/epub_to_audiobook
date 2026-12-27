@@ -119,8 +119,9 @@ export function Login({ linkFailed }: { linkFailed: boolean }) {
               Écouter la démo sans compte
             </Button>
             <p>
-              Google crée votre compte découverte à la première connexion. La
-              conversion de livres reste sur invitation.
+              Écoutez la démo gratuitement. Avec votre compte Google, vous
+              pouvez demander à convertir vos propres livres gratuitement
+              pendant la bêta.
             </p>
           </>
         )}

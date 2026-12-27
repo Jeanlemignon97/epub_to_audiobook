@@ -23,7 +23,7 @@ import {
   type Prefs,
 } from "./api";
 import { Admissions } from "./Admissions";
-import { Demo } from "./Demo";
+import { Demo, Discovery } from "./Demo";
 import { DiscoveryAccount } from "./api";
 import { Login } from "./Login";
 import { Library, Import, Prepare } from "./Library";
@@ -259,6 +259,7 @@ function cleanMedia() {
 
 function App() {
   const [visitor, setVisitor] = useState<string>();
+  const [email, setEmail] = useState<string>();
   const [linkFailed, setLinkFailed] = useState(false);
   const [uid, identify] = useState<string | null | undefined>(
     local ? "local" : auth ? undefined : null,
@@ -270,6 +271,7 @@ function App() {
     let renew: number | undefined;
     const handler = auth.auth.onAuthStateChange((event, session) => {
       const seq = ++version;
+      setEmail(session?.user.email);
       clearInterval(renew);
       if (event === "INITIAL_SESSION" && loginReturn) {
         history.replaceState(null, "", location.pathname);
@@ -341,7 +343,7 @@ function App() {
     );
   if (uid === undefined) return <main className="shell">Connexion…</main>;
   if (visitor && uid === visitor)
-    return <Demo key={uid} visitor={uid} leave={logout} />;
+    return <Discovery key={uid} id={uid} email={email} logout={logout} />;
   return uid ? (
     <Workspace key={uid} logout={logout} />
   ) : (

@@ -16,6 +16,19 @@ import { Button } from "./ui/button";
 import { Notice } from "./ui/parts";
 const date = (t: number) =>
   new Date(t * 1000).toLocaleDateString("fr-FR", { dateStyle: "long" });
+export function PremiumPreview() {
+  return (
+    <section className="flow">
+      <h2>Premium · à venir</h2>
+      <p>
+        Après la bêta, une formule payante permettra de convertir vos livres sur
+        abonnement. Votre compte restera gratuit tant que vous ne souscrivez
+        pas.
+      </p>
+    </section>
+  );
+}
+
 export function Plan({
   account: a,
   refresh,
@@ -62,7 +75,7 @@ export function Plan({
           <section className="panel flow">
             {inviteOnly ? (
               <>
-                <h2>Bêta privée</h2>
+                <h2>Conversion gratuite sur invitation</h2>
                 <strong className="accent">
                   {number(a.available)} caractères disponibles
                 </strong>
@@ -165,6 +178,7 @@ export function Plan({
               </p>
             </section>
           )}
+          {inviteOnly && <PremiumPreview />}
           <p>{a.email}</p>
           {!local && (
             <Button variant="quiet" onClick={logout}>

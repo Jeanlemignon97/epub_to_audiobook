@@ -986,6 +986,23 @@ test("Démo publique, lecture réelle sans API privée ni conversion", async ({
   await expect
     .poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime))
     .toBeGreaterThan(0.2);
+  await page.getByRole("button", { name: "Chapitre suivant" }).click();
+  await page.getByRole("button", { name: "Chapitre suivant" }).click();
+  await expect(audio).toHaveAttribute("src", "/demo/2.mp3");
+  await audio.evaluate(async (el: HTMLAudioElement) => {
+    await el.play();
+    el.currentTime = el.duration - 0.3;
+  });
+  await expect(
+    page.getByRole("heading", { name: "Vous avez terminé la démo" }),
+  ).toBeVisible();
+  await check(page, 320, 640, 1.3);
+  await page
+    .getByRole("button", { name: "Me connecter pour convertir mes livres" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Continuer avec Google" }),
+  ).toBeVisible();
   expect(paths).toEqual([]);
 });
 
@@ -997,7 +1014,10 @@ test("Découverte Google sans accès à la bibliothèque privée", async ({
     localStorage.setItem(
       "sb-demo-auth-token",
       JSON.stringify({
-        user: { id: "guest" },
+        user: {
+          id: "guest",
+          email: "lectrice.decouverte.avec.une.adresse.longue@example.test",
+        },
         access_token: "mock",
         refresh_token: "dummy",
         token_type: "bearer",
@@ -1006,11 +1026,26 @@ test("Découverte Google sans accès à la bibliothèque privée", async ({
     ),
   );
   const paths: string[] = [];
+  let holdStatus = true;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   let status = "discovery";
-  await page.route("**/api/v1/**", (r) => {
+  await page.route("**/api/v1/**", async (r) => {
     const url = new URL(r.request().url()).pathname;
     paths.push(url);
     if (url.endsWith("/beta/request")) {
+      if (holdStatus) {
+        await waiting;
+        return r.fulfill({
+          status: 503,
+          json: {
+            detail:
+              "Service momentanément indisponible. Réessayez pour vérifier vos droits.",
+          },
+        });
+      }
       if (r.request().method() === "POST") status = "pending";
       return r.fulfill({ json: { status } });
     }
@@ -1021,20 +1056,75 @@ test("Découverte Google sans accès à la bibliothèque privée", async ({
     });
   });
   await page.reload();
-  await expect(page.getByText(/Compte découverte/)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "La traversée" }),
+  ).toBeVisible();
+  expect(paths).toEqual(["/api/v1/session"]);
+  const accountTab = page.getByRole("button", {
+    name: "Mon compte",
+    exact: true,
+  });
+  await accountTab.click();
+  await expect(page).toHaveURL(/#account$/);
+  await expect(page.getByText("Vérification de votre accès…")).toBeVisible();
+  await check(page, 320, 640, 1.3);
+  holdStatus = false;
+  release();
+  await expect(page.getByRole("alert")).toContainText(
+    "Service momentanément indisponible",
+  );
+  await check(page, 320, 640, 1.3);
+  await page.getByText("Vérifier mon accès").click();
+  await expect(
+    page.getByRole("heading", { name: "Découverte gratuite" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("lectrice.decouverte.avec.une.adresse.longue@example.test"),
+  ).toBeVisible();
   await expect(page.getByText("Me déconnecter")).toBeVisible();
-  const ask = page.getByText("Demander l’accès à la bêta");
-  await expect(ask).toBeVisible();
-  expect(paths).toEqual(["/api/v1/session", "/api/v1/beta/request"]);
+  await expect(
+    page.getByRole("heading", { name: /Premium.*à venir/ }),
+  ).toBeVisible();
+  const ask = page.getByRole("button", {
+    name: "Demander à convertir mes livres",
+  });
+  await expect(ask).toBeEnabled();
+  expect(paths).toEqual([
+    "/api/v1/session",
+    "/api/v1/beta/request",
+    "/api/v1/beta/request",
+  ]);
   for (const scale of [1, 1.3])
     for (const [w, h] of sizes) await check(page, w, h, scale);
   await ask.click();
   await expect(page.getByText(/Demande envoyée/)).toBeVisible();
-  await check(page, 320, 640, 1.3);
-  status = "active";
-  await page.getByText("Vérifier mon accès").click();
-  await expect(page.getByText("Ouvrir ma bibliothèque")).toBeVisible();
-  await check(page, 320, 640, 1.3);
+  await expect(ask).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText(/Demande envoyée/)).toBeVisible();
+  await page.getByRole("button", { name: "Écouter la démo" }).click();
+  await expect(
+    page.getByRole("heading", { name: "La traversée" }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText(/Demande envoyée/)).toBeVisible();
+  for (const [state, label] of [
+    ["expired", "Votre période de conversion gratuite est terminée."],
+    ["suspended", "Votre accès à la conversion est suspendu."],
+    ["active", "Conversion gratuite activée"],
+  ]) {
+    status = state;
+    await page.getByText("Vérifier mon accès").click();
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+    await check(page, 320, 640, 1.3);
+  }
+  await expect(
+    page.getByRole("button", { name: "Ouvrir ma bibliothèque" }),
+  ).toBeVisible();
+  expect(
+    paths.every((path) =>
+      ["/api/v1/session", "/api/v1/beta/request"].includes(path),
+    ),
+  ).toBe(true);
 });
 
 test("Administration, demandes, recherche, validation, accès et solde", async ({
@@ -1123,6 +1213,7 @@ test("Administration, demandes, recherche, validation, accès et solde", async (
   await expect(page.getByText(/Aucune adresse/)).toBeVisible();
   await check(page, 320, 330, 1.3);
   await search.fill("longue");
+  await search.blur(); // End keyboard entry before checking both orientations.
   for (const scale of [1, 1.3])
     for (const [w, h] of sizes) await check(page, w, h, scale);
   const click = (name: string) =>
