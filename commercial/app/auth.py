@@ -6,6 +6,9 @@ import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from . import beta
+from .adapters.pilot import PilotStore
+from .core.invitations import status
 from .composition import MODE, existing_reader, get_db, now, reader, verify
 from .core.ports import Reader as Account
 
@@ -35,7 +38,9 @@ def check_config():
             raise RuntimeError("WORKER_KEY must contain at least 32 random ASCII characters")
 
 
-def _invited(uid: str) -> bool:
+def _invited(uid: str, db) -> bool:
+    if beta.enabled():
+        return uid == beta.owner() or status(PilotStore(db).access(uid), now()) == "active"
     # The loopback pilot only provisions simulated plans in a separate database.
     if MODE == "local":
         return uid != LOCAL_ID
@@ -45,6 +50,8 @@ def _invited(uid: str) -> bool:
 
 
 def is_admin(user: Account) -> bool:
+    if beta.enabled():
+        return user.id == beta.owner()
     if MODE == "local":
         return not _authenticated() and user.id == LOCAL_ID
     return user.id in {v.strip() for v in os.getenv("ADMIN_USER_IDS", "").split(",") if v.strip()}
@@ -60,15 +67,15 @@ def identity(credentials: HTTPAuthorizationCredentials | None) -> tuple[str, str
     verified = verify(credentials.credentials)
     if not verified:
         raise unauthorized
-    if not _invited(verified[0]):
-        raise HTTPException(403, "La bêta privée est réservée aux comptes invités.",
-                            headers={"X-Liseo-Access": "discovery"})
     return verified
 
 
 def current(db=Depends(get_db),
             credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> Account:
     key, email = identity(credentials)
+    if _authenticated() and not _invited(key, db):
+        raise HTTPException(403, "La bêta privée est réservée aux comptes invités.",
+                            headers={"X-Liseo-Access": "discovery"})
     return reader(db, key, email, demo=MODE == "local")
 
 
@@ -81,7 +88,7 @@ def media_reader(request: Request, db=Depends(get_db),
                             algorithms=["HS256"], audience="library-media",
                             options={"require": ["exp", "sub"]})
         user = existing_reader(db, claims["sub"])
-        if user and _invited(user.id):
+        if user and _invited(user.id, db):
             return user
     except jwt.InvalidTokenError:
         pass

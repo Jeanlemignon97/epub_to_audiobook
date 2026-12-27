@@ -23,6 +23,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     engine = db._engine()
     db.Base.metadata.create_all(engine)
+    from app.adapters.pilot import Access
+    Access.__table__.create(engine)
     session = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr(db, "SessionLocal", session)
     monkeypatch.setattr(media, "parse_epub", lambda _: dict(
@@ -745,7 +747,7 @@ def test_invite_only_grants_once_blocks_purchases_and_deduplicates_wake(client, 
     client.headers["authorization"] = "Bearer " + owner
     status = client.get(API + "/account").json()
     assert status["available"] == 400_000 and status["monthly_price_cents"] == 0
-    assert status["topups"] == [] and not status["local"] and not status["admin"]
+    assert status["topups"] == [] and not status["local"] and status["admin"]
     assert client.post(API + "/checkout", json=dict(product="200", request_id=str(uuid4()))).status_code == 404
     assert client.post(API + "/portal", headers={"Idempotency-Key": str(uuid4())},
                        json={"cancel_pending": True}).status_code == 404

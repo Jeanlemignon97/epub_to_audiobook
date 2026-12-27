@@ -29,6 +29,7 @@ BEGIN
     END LOOP;
 END $$;
 """)
+    statements.append(Path(__file__).with_name("beta_access.sql").read_text())
     return "\n".join(statements)
 
 

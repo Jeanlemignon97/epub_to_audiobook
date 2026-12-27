@@ -10,7 +10,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.staticfiles import StaticFiles
 
-from . import auth, beta, billing, books, composition
+from . import auth, beta, billing, books, composition, invitations
 from .core import library
 from .core.errors import Failure
 from .http_errors import failure_response
@@ -110,7 +110,7 @@ app = FastAPI(title="Bibliothèque privée", version="1.0", lifespan=lifespan,
               openapi_url=None if beta.enabled() else "/openapi.json")
 app.add_middleware(Guard)
 app.add_exception_handler(Failure, failure_response)
-for module in (auth, books, billing):
+for module in (auth, books, billing, invitations):
     app.include_router(module.router, prefix="/api/v1")
 
 

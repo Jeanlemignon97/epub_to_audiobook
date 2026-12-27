@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="760" viewBox="0 0 1160 760">
+<rect x="0" y="0" width="1160" height="760" rx="16" fill="#0a1422"/>
+<text x="48" y="52" font-family="Helvetica, sans-serif" font-size="32" fill="#ffbe50" font-weight="700">Liséo</text>
+<text x="702" y="48" font-family="Helvetica, sans-serif" font-size="18" fill="#f8fafc" font-weight="400">Livres            Compte</text>
+<rect x="916" y="15" width="192" height="50" rx="16" fill="#253952"/>
+<text x="934" y="47" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">Administration</text>
+<text x="48" y="123" font-family="Helvetica, sans-serif" font-size="36" fill="#f8fafc" font-weight="700">Administration</text>
+<rect x="48" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="63" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Inscrits</text>
+<text x="63" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">126</text>
+<rect x="227" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="242" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Bêta active</text>
+<text x="242" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">6 / 10</text>
+<rect x="406" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="421" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Places libres</text>
+<text x="421" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">4</text>
+<rect x="585" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="600" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Livres convertis</text>
+<text x="600" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">18</text>
+<rect x="764" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="779" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Caractères</text>
+<text x="779" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">315 200</text>
+<rect x="943" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="958" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Voix estimées</text>
+<text x="958" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">1,73 €</text>
+<text x="48" y="328" font-family="Helvetica, sans-serif" font-size="25" fill="#f8fafc" font-weight="400">En attente</text>
+<rect x="48" y="366" width="337" height="268" rx="16" fill="#17263a"/>
+<text x="72" y="420" font-family="Helvetica, sans-serif" font-size="24" fill="#f8fafc" font-weight="400">Élise Martin</text>
+<text x="72" y="462" font-family="Helvetica, sans-serif" font-size="18" fill="#b8c3d1" font-weight="400">Nouvelle demande</text>
+<rect x="72" y="534" width="288" height="50" rx="16" fill="#f7a928"/>
+<text x="90" y="566" font-family="Helvetica, sans-serif" font-size="17" fill="#0a1422" font-weight="700">Autoriser</text>
+<text x="405" y="328" font-family="Helvetica, sans-serif" font-size="25" fill="#f8fafc" font-weight="400">Actifs</text>
+<rect x="405" y="366" width="337" height="268" rx="16" fill="#17263a"/>
+<text x="429" y="420" font-family="Helvetica, sans-serif" font-size="24" fill="#f8fafc" font-weight="400">Louis Denis</text>
+<text x="429" y="462" font-family="Helvetica, sans-serif" font-size="18" fill="#b8c3d1" font-weight="400">18 jours restants</text>
+<rect x="429" y="534" width="288" height="50" rx="16" fill="#253952"/>
+<text x="447" y="566" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">Gérer le quota</text>
+<text x="762" y="328" font-family="Helvetica, sans-serif" font-size="25" fill="#f8fafc" font-weight="400">Suspendus</text>
+<rect x="762" y="366" width="337" height="268" rx="16" fill="#17263a"/>
+<text x="786" y="420" font-family="Helvetica, sans-serif" font-size="24" fill="#f8fafc" font-weight="400">Marie Dupont</text>
+<text x="786" y="462" font-family="Helvetica, sans-serif" font-size="18" fill="#b8c3d1" font-weight="400">Accès interrompu</text>
+<rect x="786" y="534" width="288" height="50" rx="16" fill="#253952"/>
+<text x="804" y="566" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">Réactiver</text>
+</svg>

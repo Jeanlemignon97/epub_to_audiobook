@@ -4,7 +4,7 @@ Le convertisseur personnel continue à fonctionner indépendamment sur le port 7
 
 ## Essayer en ligne
 
-Le [guide de présentation](INVITATIONS.md) détaille les accès. Le chemin `/#demo` ouvre un livre audio de démonstration sans compte. La connexion Google crée un compte découverte. Les conversions Google WaveNet restent sur invitation, sans paiement. Le déploiement avec Stripe en mode test reste distinct.
+Le [guide de présentation](INVITATIONS.md) détaille les accès. Le chemin `/#demo` ouvre un livre audio de démonstration sans compte. La connexion Google crée un compte découverte. Chaque lecteur peut demander l’accès à la conversion Google WaveNet. Le propriétaire gère les dix places et les crédits depuis [l’administration](https://liseo-beta-158653750284.europe-west9.run.app/#admin). La bêta est gratuite pour les participants. Le déploiement avec Stripe en mode test reste distinct.
 
 ## Essayer sur le Mac
 

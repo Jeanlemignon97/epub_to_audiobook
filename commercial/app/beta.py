@@ -13,6 +13,11 @@ def enabled():
     return os.getenv("MODE") == "cloud" and os.getenv("LISEO_INVITE_ONLY") == "1"
 
 
+def owner():
+    # The pilot secret contains the sole founder UUID. Membership lives in SQL.
+    return os.environ["BETA_USER_IDS"]
+
+
 def validate():
     if not enabled() or os.getenv("LISEO_POSTGRES") != "1" or any(
         os.getenv(k) for k in ("ADMIN_USER_IDS", "STRIPE_SECRET_KEY", "AZURE_SPEECH_KEY",
@@ -20,7 +25,7 @@ def validate():
     ):
         raise RuntimeError("Profil bêta privée invalide")
     owners = os.getenv("BETA_USER_IDS", "").split(",")
-    if len(owners) > 11 or any(not v or str(UUID(v)) != v for v in owners):
+    if len(owners) != 1 or any(not v or str(UUID(v)) != v for v in owners):
         raise RuntimeError("Comptes invités invalides")
     if not re.fullmatch(r"projects/[a-z][a-z0-9-]+/locations/europe-west9/jobs/liseo-beta-queue",
                         os.getenv("LISEO_QUEUE", "")):
@@ -50,6 +55,12 @@ if __name__ == "__main__":
         from . import composition, storage
         from .adapters.google_speech import check_voice
         composition.setup()
+        from .adapters.pilot import PilotStore
+        with composition.stores() as store:
+            pilot = PilotStore(store.session)
+            if owner() not in {r["id"] for r in pilot.directory()} or not pilot.reader(owner()):
+                raise RuntimeError("Compte propriétaire non initialisé")
+            pilot.occupied(composition.now())
         check_voice()
         storage._client().head_bucket(Bucket=os.environ["R2_BUCKET"])
         print("PostgreSQL, R2 et voix Google vérifiés.")

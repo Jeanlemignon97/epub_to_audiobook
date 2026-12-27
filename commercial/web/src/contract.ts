@@ -38,6 +38,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/beta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboard */
+        get: operations["dashboard_api_v1_admin_beta_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/beta/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_v1_admin_beta__uid__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/beta/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registration */
+        get: operations["registration_api_v1_beta_request_get"];
+        put?: never;
+        /** Apply */
+        post: operations["apply_api_v1_beta_request_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/books": {
         parameters: {
             query?: never;
@@ -432,6 +484,37 @@ export interface components {
             /** Offset */
             offset: number;
         };
+        /** Dashboard */
+        Dashboard: {
+            /** Active */
+            active: number;
+            /** Books */
+            books: number;
+            /** Characters */
+            characters: number;
+            /** Estimated Eur */
+            estimated_eur: number;
+            /** Limit */
+            limit: number;
+            /** Readers */
+            readers: components["schemas"]["Member"][];
+        };
+        /** Decision */
+        Decision: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "approve" | "suspend" | "resume" | "balance" | "extend";
+            /** Days */
+            days?: number | null;
+            /** Previous */
+            previous?: number | null;
+            /** Remaining */
+            remaining?: number | null;
+            /** Revision */
+            revision: number;
+        };
         /** Favorite */
         Favorite: {
             /** Favorite */
@@ -441,6 +524,28 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** Member */
+        Member: {
+            /** Email */
+            email: string;
+            /** Id */
+            id: string;
+            /** Joined */
+            joined: number;
+            /** Remaining */
+            remaining: number;
+            /** Requested */
+            requested: number | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "owner" | "discovery" | "pending" | "active" | "expired" | "suspended";
+            /** Valid Until */
+            valid_until: number;
         };
         /** PortalAction */
         PortalAction: {
@@ -516,6 +621,14 @@ export interface components {
         Redirect: {
             /** Url */
             url: string;
+        };
+        /** Registration */
+        Registration: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "owner" | "discovery" | "pending" | "active" | "expired" | "suspended";
         };
         /** RepairAction */
         RepairAction: {
@@ -740,6 +853,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Report"];
+                };
+            };
+        };
+    };
+    dashboard_api_v1_admin_beta_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dashboard"];
+                };
+            };
+        };
+    };
+    decide_api_v1_admin_beta__uid__post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    registration_api_v1_beta_request_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Registration"];
+                };
+            };
+        };
+    };
+    apply_api_v1_beta_request_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Registration"];
                 };
             };
         };

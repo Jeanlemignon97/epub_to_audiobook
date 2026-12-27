@@ -252,6 +252,112 @@
         "title": "Cue",
         "type": "object"
       },
+      "Dashboard": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "books": {
+            "title": "Books",
+            "type": "integer"
+          },
+          "characters": {
+            "title": "Characters",
+            "type": "integer"
+          },
+          "estimated_eur": {
+            "title": "Estimated Eur",
+            "type": "number"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "readers": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Readers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "readers",
+          "active",
+          "limit",
+          "books",
+          "characters",
+          "estimated_eur"
+        ],
+        "title": "Dashboard",
+        "type": "object"
+      },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "suspend",
+              "resume",
+              "balance",
+              "extend"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "maximum": 400000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "revision"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
       "Favorite": {
         "properties": {
           "favorite": {
@@ -276,6 +382,69 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Member": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "joined": {
+            "title": "Joined",
+            "type": "integer"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "requested": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "owner",
+              "discovery",
+              "pending",
+              "active",
+              "expired",
+              "suspended"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "valid_until": {
+            "title": "Valid Until",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "id",
+          "email",
+          "joined",
+          "requested",
+          "valid_until",
+          "revision",
+          "remaining"
+        ],
+        "title": "Member",
         "type": "object"
       },
       "PortalAction": {
@@ -482,6 +651,27 @@
           "url"
         ],
         "title": "Redirect",
+        "type": "object"
+      },
+      "Registration": {
+        "properties": {
+          "status": {
+            "enum": [
+              "owner",
+              "discovery",
+              "pending",
+              "active",
+              "expired",
+              "suspended"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Registration",
         "type": "object"
       },
       "RepairAction": {
@@ -1032,6 +1222,133 @@
           }
         ],
         "summary": "Admin"
+      }
+    },
+    "/api/v1/admin/beta": {
+      "get": {
+        "operationId": "dashboard_api_v1_admin_beta_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dashboard"
+      }
+    },
+    "/api/v1/admin/beta/{uid}": {
+      "post": {
+        "operationId": "decide_api_v1_admin_beta__uid__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Uid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "UUID par action. Réutiliser la même clé et les mêmes données lors des nouvelles tentatives pendant 24 h. Une clé réutilisée avec une autre demande renvoie 409.",
+              "format": "uuid",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide"
+      }
+    },
+    "/api/v1/beta/request": {
+      "get": {
+        "operationId": "registration_api_v1_beta_request_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Registration"
+      },
+      "post": {
+        "operationId": "apply_api_v1_beta_request_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply"
       }
     },
     "/api/v1/books": {

@@ -1,3 +1,6 @@
+import { Button } from "./ui/button";
+import { inviteOnly } from "./api";
+import { ApplyForBeta } from "./Admissions";
 import type { TextResponse } from "./useChapter";
 import { useEffect, useState } from "react";
 import { Reader } from "./Reader";
@@ -56,6 +59,17 @@ export function Demo({
         {visitor ? "Compte découverte" : "Démo sans compte"} · Google WaveNet G
         · Reprise sur cet appareil
       </div>
+      {visitor ? (
+        <ApplyForBeta />
+      ) : (
+        inviteOnly && (
+          <div className="actions">
+            <Button variant="quiet" onClick={leave}>
+              Se connecter pour demander l’accès à la bêta
+            </Button>
+          </div>
+        )
+      )}
       <Reader
         book={book}
         sample={texts}

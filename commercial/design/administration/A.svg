@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="760" viewBox="0 0 1160 760">
+<rect x="0" y="0" width="1160" height="760" rx="16" fill="#0a1422"/>
+<text x="48" y="52" font-family="Helvetica, sans-serif" font-size="32" fill="#ffbe50" font-weight="700">Liséo</text>
+<text x="702" y="48" font-family="Helvetica, sans-serif" font-size="18" fill="#f8fafc" font-weight="400">Livres            Compte</text>
+<rect x="916" y="15" width="192" height="50" rx="16" fill="#253952"/>
+<text x="934" y="47" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">Administration</text>
+<text x="48" y="123" font-family="Helvetica, sans-serif" font-size="36" fill="#f8fafc" font-weight="700">Administration</text>
+<rect x="48" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="63" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Inscrits</text>
+<text x="63" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">126</text>
+<rect x="227" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="242" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Bêta active</text>
+<text x="242" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">6 / 10</text>
+<rect x="406" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="421" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Places libres</text>
+<text x="421" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">4</text>
+<rect x="585" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="600" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Livres convertis</text>
+<text x="600" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">18</text>
+<rect x="764" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="779" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Caractères</text>
+<text x="779" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">315 200</text>
+<rect x="943" y="153" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="958" y="184" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Voix estimées</text>
+<text x="958" y="229" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">1,73 €</text>
+<rect x="48" y="288" width="170" height="50" rx="16" fill="#f7a928"/>
+<text x="66" y="320" font-family="Helvetica, sans-serif" font-size="17" fill="#0a1422" font-weight="700">Demandes · 3</text>
+<rect x="230" y="288" width="124" height="50" rx="16" fill="#253952"/>
+<text x="248" y="320" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">Tous</text>
+<rect x="366" y="288" width="148" height="50" rx="16" fill="#253952"/>
+<text x="384" y="320" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">Actifs</text>
+<rect x="603" y="288" width="507" height="50" rx="16" fill="#253952"/>
+<text x="621" y="320" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">Rechercher une adresse e-mail</text>
+<rect x="48" y="364" width="1062" height="110" rx="16" fill="#17263a"/>
+<text x="69" y="408" font-family="Helvetica, sans-serif" font-size="22" fill="#f8fafc" font-weight="400">Élise Martin@exemple.fr</text>
+<text x="69" y="443" font-family="Helvetica, sans-serif" font-size="16" fill="#ffbe50" font-weight="400">Demande en attente</text>
+<text x="520" y="426" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="400">30 jours  ·  400 000 caractères</text>
+<rect x="930" y="394" width="155" height="50" rx="16" fill="#f7a928"/>
+<text x="948" y="426" font-family="Helvetica, sans-serif" font-size="17" fill="#0a1422" font-weight="700">Autoriser</text>
+<rect x="48" y="487" width="1062" height="110" rx="16" fill="#17263a"/>
+<text x="69" y="531" font-family="Helvetica, sans-serif" font-size="22" fill="#f8fafc" font-weight="400">Louis Denis@exemple.fr</text>
+<text x="69" y="566" font-family="Helvetica, sans-serif" font-size="16" fill="#ffbe50" font-weight="400">Demande en attente</text>
+<text x="520" y="549" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="400">30 jours  ·  400 000 caractères</text>
+<rect x="930" y="517" width="155" height="50" rx="16" fill="#f7a928"/>
+<text x="948" y="549" font-family="Helvetica, sans-serif" font-size="17" fill="#0a1422" font-weight="700">Autoriser</text>
+<rect x="48" y="610" width="1062" height="110" rx="16" fill="#17263a"/>
+<text x="69" y="654" font-family="Helvetica, sans-serif" font-size="22" fill="#f8fafc" font-weight="400">Marie Dupont@exemple.fr</text>
+<text x="69" y="689" font-family="Helvetica, sans-serif" font-size="16" fill="#ffbe50" font-weight="400">Demande en attente</text>
+<text x="520" y="672" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="400">30 jours  ·  400 000 caractères</text>
+<rect x="930" y="640" width="155" height="50" rx="16" fill="#f7a928"/>
+<text x="948" y="672" font-family="Helvetica, sans-serif" font-size="17" fill="#0a1422" font-weight="700">Autoriser</text>
+</svg>

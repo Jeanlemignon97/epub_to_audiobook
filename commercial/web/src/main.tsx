@@ -22,6 +22,7 @@ import {
   type State,
   type Prefs,
 } from "./api";
+import { Admissions } from "./Admissions";
 import { Demo } from "./Demo";
 import { DiscoveryAccount } from "./api";
 import { Login } from "./Login";
@@ -139,7 +140,11 @@ function Workspace({ logout }: { logout: () => void }) {
               [
                 ["home", "Livres", LibraryBig],
                 ["account", "Compte", CircleUserRound],
-                ["admin", "Pilotage", ChartNoAxesCombined],
+                [
+                  "admin",
+                  inviteOnly ? "Administration" : "Pilotage",
+                  ChartNoAxesCombined,
+                ],
               ] as const
             ).map(
               ([name, label, Icon]) =>
@@ -155,7 +160,14 @@ function Workspace({ logout }: { logout: () => void }) {
                     }
                   >
                     <Icon />
-                    {label}
+                    {name === "admin" && inviteOnly ? (
+                      <>
+                        <span className="admin-long">{label}</span>
+                        <span className="admin-short">Admin</span>
+                      </>
+                    ) : (
+                      label
+                    )}
                   </Button>
                 ),
             )}
@@ -210,7 +222,11 @@ function Workspace({ logout }: { logout: () => void }) {
         ) : page === "account" ? (
           <Plan account={account} refresh={refresh} logout={logout} />
         ) : page === "admin" && account.admin ? (
-          <Admin />
+          inviteOnly ? (
+            <Admissions />
+          ) : (
+            <Admin />
+          )
         ) : (
           <Library {...props} />
         )}

@@ -1006,8 +1006,14 @@ test("Découverte Google sans accès à la bibliothèque privée", async ({
     ),
   );
   const paths: string[] = [];
+  let status = "discovery";
   await page.route("**/api/v1/**", (r) => {
-    paths.push(new URL(r.request().url()).pathname);
+    const url = new URL(r.request().url()).pathname;
+    paths.push(url);
+    if (url.endsWith("/beta/request")) {
+      if (r.request().method() === "POST") status = "pending";
+      return r.fulfill({ json: { status } });
+    }
     return r.fulfill({
       status: 403,
       headers: { "X-Liseo-Access": "discovery" },
@@ -1017,7 +1023,139 @@ test("Découverte Google sans accès à la bibliothèque privée", async ({
   await page.reload();
   await expect(page.getByText(/Compte découverte/)).toBeVisible();
   await expect(page.getByText("Me déconnecter")).toBeVisible();
-  expect(paths).toEqual(["/api/v1/session"]);
+  const ask = page.getByText("Demander l’accès à la bêta");
+  await expect(ask).toBeVisible();
+  expect(paths).toEqual(["/api/v1/session", "/api/v1/beta/request"]);
+  for (const scale of [1, 1.3])
+    for (const [w, h] of sizes) await check(page, w, h, scale);
+  await ask.click();
+  await expect(page.getByText(/Demande envoyée/)).toBeVisible();
+  await check(page, 320, 640, 1.3);
+  status = "active";
+  await page.getByText("Vérifier mon accès").click();
+  await expect(page.getByText("Ouvrir ma bibliothèque")).toBeVisible();
+  await check(page, 320, 640, 1.3);
+});
+
+test("Administration, demandes, recherche, validation, accès et solde", async ({
+  page,
+}) => {
+  const origin = "http://127.0.0.1:5185";
+  await page.goto(origin);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "sb-demo-auth-token",
+      JSON.stringify({
+        user: { id: "owner" },
+        access_token: "mock",
+        refresh_token: "dummy",
+        token_type: "bearer",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      }),
+    ),
+  );
+  const person = {
+    id: "test",
+    email: "longue" + "pgy".repeat(18) + "@exemple.fr",
+    joined: 1800000000,
+    requested: 1800000100,
+    revision: 1,
+    remaining: 400000,
+    status: "pending",
+    valid_until: 1900000000,
+  };
+  const actions: string[] = [];
+  let broken = true;
+  await page.route("**/api/v1/**", (r) => {
+    const url = new URL(r.request().url()).pathname;
+    if (url.endsWith("/session")) return r.fulfill({ status: 204 });
+    if (url.endsWith("/account"))
+      return r.fulfill({ json: { ...account, local: false } });
+    if (url.endsWith("/admin/beta/test")) {
+      expect(r.request().headers()["idempotency-key"]).toBeTruthy();
+      const payload = r.request().postDataJSON();
+      actions.push(payload.action);
+      person.status = payload.action === "suspend" ? "suspended" : "active";
+      person.revision++;
+      if (payload.action === "balance") person.remaining = payload.remaining;
+      return r.fulfill({ status: 204 });
+    }
+    if (url.endsWith("/admin/beta")) {
+      if (broken)
+        return r.fulfill({
+          status: 503,
+          json: { detail: "Données momentanément indisponibles." },
+        });
+      return r.fulfill({
+        json: {
+          limit: 10,
+          active: person.status === "active" ? 1 : 0,
+          characters: 1199999,
+          books: 320,
+          estimated_eur: 5.09,
+          readers: [
+            person,
+            ...Array.from({ length: 299 }, (_, i) => ({
+              ...person,
+              id: "u" + i,
+              status: "discovery",
+              email: "visiteur" + i + "@exemple.fr",
+            })),
+          ],
+        },
+      });
+    }
+    return r.fulfill({ json: [] });
+  });
+  await page.goto(origin + "/#admin");
+  await page.reload();
+  await expect(
+    page.getByText("Données momentanément indisponibles."),
+  ).toBeVisible();
+  await check(page, 320, 640, 1.3);
+  broken = false;
+  await page.getByText("Réessayer").click();
+  await expect(page.getByText("300", { exact: true })).toBeVisible();
+  await page.getByText(/Afficher la suite/).click();
+  await expect(page.getByText("visiteur36@exemple.fr")).toBeVisible();
+  const search = page.getByLabel("Rechercher par e-mail");
+  await search.fill("inconnu");
+  await expect(page.getByText(/Aucune adresse/)).toBeVisible();
+  await check(page, 320, 330, 1.3);
+  await search.fill("longue");
+  for (const scale of [1, 1.3])
+    for (const [w, h] of sizes) await check(page, w, h, scale);
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Autoriser");
+  await click("Confirmer");
+  await click("Modifier le solde");
+  const field = page.getByLabel("Nouveau solde");
+  await field.fill("450000");
+  await click("Confirmer");
+  await expect(page.getByRole("alert")).toBeVisible();
+  for (const scale of [1, 1.3])
+    for (const [w, h] of sizes) {
+      await field.focus();
+      await check(page, w, h, scale);
+      await check(page, w, Math.max(300, h - 250), scale);
+    }
+  await field.fill("1234");
+  await click("Confirmer");
+  await click("Prolonger");
+  await click("Confirmer");
+  await click("Suspendre");
+  await click("Confirmer");
+  await click("Réactiver");
+  await click("Confirmer");
+  await expect(page.getByText("Suspendre", { exact: true })).toBeVisible();
+  expect(actions).toEqual([
+    "approve",
+    "balance",
+    "extend",
+    "suspend",
+    "resume",
+  ]);
 });
 
 test("Versets, devis, comparaison, retour et relance sur toutes les tailles", async ({

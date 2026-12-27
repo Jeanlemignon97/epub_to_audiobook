@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="760" viewBox="0 0 1160 760">
+<rect x="0" y="0" width="1160" height="760" rx="16" fill="#0a1422"/>
+<text x="48" y="52" font-family="Helvetica, sans-serif" font-size="32" fill="#ffbe50" font-weight="700">Liséo</text>
+<text x="702" y="48" font-family="Helvetica, sans-serif" font-size="18" fill="#f8fafc" font-weight="400">Livres            Compte</text>
+<rect x="916" y="15" width="192" height="50" rx="16" fill="#253952"/>
+<text x="934" y="47" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">Administration</text>
+<text x="48" y="123" font-family="Helvetica, sans-serif" font-size="36" fill="#f8fafc" font-weight="700">Administration</text>
+<rect x="48" y="165" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="63" y="196" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Inscrits</text>
+<text x="63" y="241" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">126</text>
+<rect x="213" y="165" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="228" y="196" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Bêta active</text>
+<text x="228" y="241" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">6 / 10</text>
+<rect x="48" y="285" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="63" y="316" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Places libres</text>
+<text x="63" y="361" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">4</text>
+<rect x="213" y="285" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="228" y="316" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Livres convertis</text>
+<text x="228" y="361" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">18</text>
+<rect x="48" y="405" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="63" y="436" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Caractères</text>
+<text x="63" y="481" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">315 200</text>
+<rect x="213" y="405" width="157" height="102" rx="16" fill="#17263a"/>
+<text x="228" y="436" font-family="Helvetica, sans-serif" font-size="16" fill="#b8c3d1" font-weight="400">Voix estimées</text>
+<text x="228" y="481" font-family="Helvetica, sans-serif" font-size="27" fill="#f8fafc" font-weight="700">1,73 €</text>
+<text x="48" y="585" font-family="Helvetica, sans-serif" font-size="24" fill="#f8fafc" font-weight="400">Demandes en attente</text>
+<rect x="48" y="610" width="320" height="50" rx="16" fill="#f7a928"/>
+<text x="66" y="642" font-family="Helvetica, sans-serif" font-size="17" fill="#0a1422" font-weight="700">3 à traiter</text>
+<rect x="408" y="165" width="700" height="535" rx="16" fill="#17263a"/>
+<text x="438" y="220" font-family="Helvetica, sans-serif" font-size="30" fill="#f8fafc" font-weight="400">Accès de Louis Denis</text>
+<rect x="438" y="260" width="630" height="50" rx="16" fill="#253952"/>
+<text x="456" y="292" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">louis@exemple.fr</text>
+<text x="438" y="366" font-family="Helvetica, sans-serif" font-size="18" fill="#f8fafc" font-weight="400">Caractères disponibles</text>
+<rect x="438" y="382" width="630" height="50" rx="16" fill="#253952"/>
+<text x="456" y="414" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">400 000</text>
+<text x="438" y="474" font-family="Helvetica, sans-serif" font-size="18" fill="#f8fafc" font-weight="400">Durée de l’accès</text>
+<rect x="438" y="490" width="630" height="50" rx="16" fill="#253952"/>
+<text x="456" y="522" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">30 jours</text>
+<rect x="438" y="600" width="286" height="50" rx="16" fill="#f7a928"/>
+<text x="456" y="632" font-family="Helvetica, sans-serif" font-size="17" fill="#0a1422" font-weight="700">Autoriser la conversion</text>
+<rect x="747" y="600" width="300" height="50" rx="16" fill="#253952"/>
+<text x="765" y="632" font-family="Helvetica, sans-serif" font-size="17" fill="#f8fafc" font-weight="700">Lecteur suivant</text>
+</svg>
