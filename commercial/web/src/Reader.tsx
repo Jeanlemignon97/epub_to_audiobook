@@ -471,7 +471,7 @@ export function Reader({
                     settings({ ...prefs, speed: Number(e.target.value) })
                   }
                 >
-                  {[0.75, 0.9, 1, 1.2, 1.5, 2].map((n) => (
+                  {[0.75, 0.8, 0.9, 1, 1.2, 1.5, 2].map((n) => (
                     <option key={n} value={n}>
                       {n.toLocaleString("fr-FR")}×
                     </option>

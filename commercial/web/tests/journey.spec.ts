@@ -41,7 +41,7 @@ test("EPUB réel, voix système, écoute, reprise et forfait local", async ({
   await button("Reprendre").click();
   await expect(page.getByText(/Le quai était/)).toBeVisible();
   const player = page.locator("audio");
-  for (const rate of [0.75, 0.9, 1, 1.2, 1.5, 2]) {
+  for (const rate of [0.75, 0.8, 0.9, 1, 1.2, 1.5, 2]) {
     await page.getByLabel("Vitesse").selectOption(String(rate));
     await expect
       .poll(() => player.evaluate((a: HTMLAudioElement) => a.playbackRate))
