@@ -975,7 +975,7 @@ test("Démo publique, lecture réelle sans API privée ni conversion", async ({
   for (const scale of [1, 1.3])
     for (const [w, h] of sizes) await check(page, w, h, scale);
   const audio = page.locator("audio");
-  await expect(audio).toHaveAttribute("src", "/demo/amplifiez-chapitre-1.mp3");
+  await expect(audio).toHaveAttribute("src", "/demo/amplifiez-chapitre-1-narration.mp3");
   await page.getByRole("button", { name: "Lecture", exact: true }).click();
   await expect
     .poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime))
@@ -988,7 +988,7 @@ test("Démo publique, lecture réelle sans API privée ni conversion", async ({
   await expect(page.getByRole("button", { name: "Chapitre suivant" })).toBeDisabled();
   // Browsers account for MP3 encoder padding differently.
   const length = await audio.evaluate((el: HTMLAudioElement) => el.duration);
-  expect(Math.abs(length - 13.31)).toBeLessThan(0.1);
+  expect(Math.abs(length - 11.70)).toBeLessThan(0.1);
   await audio.evaluate(async (el: HTMLAudioElement) => {
     await el.play();
     el.currentTime = el.duration - 0.3;

@@ -1,5 +1,5 @@
 {
-  "audio": "/demo/amplifiez-chapitre-1.mp3",
+  "audio": "/demo/amplifiez-chapitre-1-narration.mp3",
   "text": "Un jour, au moment de la publication des résultats des élections pour les différentes régions de mon pays, je me rendis compte combien de millions d’âmes vivaient dans des régions éloignées.\n\nLe cœur de Dieu saigne pour les âmes perdues.",
   "timeline": {
     "method": "pauses",
@@ -10,7 +10,7 @@
       },
       {
         "offset": 192,
-        "ms": 10720
+        "ms": 9338
       }
     ],
     "words": []

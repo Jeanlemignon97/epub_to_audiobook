@@ -1,5 +1,5 @@
 {
-  "id": "amplifiez-extrait-1",
+  "id": "amplifiez-extrait-1-narration",
   "title": "Amplifiez votre ministère",
   "author": "Dag Heward-Mills",
   "cover": false,
@@ -13,7 +13,7 @@
       "print_pages": [],
       "title": "Chapitre 1 · Extrait",
       "characters": 237,
-      "duration": 13.31,
+      "duration": 11.70,
       "ready": true,
       "voice": "fr-FR-Wavenet-G"
     }
