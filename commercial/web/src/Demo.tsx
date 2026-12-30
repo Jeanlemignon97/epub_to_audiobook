@@ -9,12 +9,9 @@ import { Reader } from "./Reader";
 import type { Book, Prefs, State } from "./api";
 import original from "./demo/book.json";
 import first from "./demo/0.json";
-import second from "./demo/1.json";
-import third from "./demo/2.json";
 
-// The same EPUB as /traversee.epub, rendered once. No user book or signed
-// URL belongs here. Trial playback must work without the private API.
-const texts = [first, second, third] as TextResponse[];
+// Public playback uses only the prepared excerpt and its local timeline.
+const texts = [first] as (TextResponse & { audio: string })[];
 const sample = original as Book;
 
 export function Discovery({
@@ -96,7 +93,7 @@ export function Demo({
   useEffect(() => {
     if (finished) completionTitle.current?.focus();
   }, [finished]);
-  const key = "liseo:traversee:1:" + (visitor ?? "guest");
+  const key = `liseo:${sample.id}:1:` + (visitor ?? "guest");
   const [book] = useState<Book>(() => {
     try {
       const state = JSON.parse(localStorage.getItem(key) ?? "null") as State;

@@ -970,12 +970,12 @@ test("Démo publique, lecture réelle sans API privée ni conversion", async ({
   await expect(page.getByText("Continuer avec Google")).toBeVisible();
   await page.getByText("Écouter la démo sans compte").click();
   await expect(
-    page.getByRole("heading", { name: "La traversée" }),
+    page.getByRole("heading", { name: "Amplifiez votre ministère" }),
   ).toBeVisible();
   for (const scale of [1, 1.3])
     for (const [w, h] of sizes) await check(page, w, h, scale);
   const audio = page.locator("audio");
-  await expect(audio).toHaveAttribute("src", "/demo/0.mp3");
+  await expect(audio).toHaveAttribute("src", "/demo/amplifiez-chapitre-1.mp3");
   await page.getByRole("button", { name: "Lecture", exact: true }).click();
   await expect
     .poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime))
@@ -985,9 +985,10 @@ test("Démo publique, lecture réelle sans API privée ni conversion", async ({
   await expect
     .poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime))
     .toBeGreaterThan(0.2);
-  await page.getByRole("button", { name: "Chapitre suivant" }).click();
-  await page.getByRole("button", { name: "Chapitre suivant" }).click();
-  await expect(audio).toHaveAttribute("src", "/demo/2.mp3");
+  await expect(page.getByRole("button", { name: "Chapitre suivant" })).toBeDisabled();
+  // Browsers account for MP3 encoder padding differently.
+  const length = await audio.evaluate((el: HTMLAudioElement) => el.duration);
+  expect(Math.abs(length - 13.31)).toBeLessThan(0.1);
   await audio.evaluate(async (el: HTMLAudioElement) => {
     await el.play();
     el.currentTime = el.duration - 0.3;
@@ -1056,7 +1057,7 @@ test("Découverte Google sans accès à la bibliothèque privée", async ({
   });
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "La traversée" }),
+    page.getByRole("heading", { name: "Amplifiez votre ministère" }),
   ).toBeVisible();
   expect(paths).toEqual(["/api/v1/session"]);
   const accountTab = page.getByRole("button", {
@@ -1102,7 +1103,7 @@ test("Découverte Google sans accès à la bibliothèque privée", async ({
   await expect(page.getByText(/Demande envoyée/)).toBeVisible();
   await page.getByRole("button", { name: "Écouter la démo" }).click();
   await expect(
-    page.getByRole("heading", { name: "La traversée" }),
+    page.getByRole("heading", { name: "Amplifiez votre ministère" }),
   ).toBeVisible();
   await page.goBack();
   await expect(page.getByText(/Demande envoyée/)).toBeVisible();

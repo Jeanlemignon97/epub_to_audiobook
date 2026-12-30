@@ -27,7 +27,7 @@ import { base, clock, message, type Book, type State, type Prefs } from "./api";
 
 type Props = {
   book: Book;
-  sample?: TextResponse[];
+  sample?: (TextResponse & { audio: string })[];
   backLabel?: string;
   onFinished?: () => void;
   readOnly: boolean;
@@ -359,7 +359,7 @@ export function Reader({
         <audio
           ref={ref}
           preload={only ? "none" : "metadata"}
-          src={sample ? "/demo/" + index + ".mp3" : base + url + "/audio"}
+          src={sample ? sample[index].audio : base + url + "/audio"}
           onError={() =>
             fail(
               "Piste indisponible. Vérifiez votre connexion et rouvrez ce livre.",

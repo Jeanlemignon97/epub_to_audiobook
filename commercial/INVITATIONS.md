@@ -4,7 +4,7 @@ L’interface et l’API résident sur le même service HTTPS Cloud Run à Paris
 
 | Accès | Comment entrer | Contenu accessible |
 | --- | --- | --- |
-| Démo publique | Ouvrir le site avec `/#demo` ou choisir **Écouter la démo sans compte** | Trois chapitres de *La traversée* préenregistrés avec Google WaveNet G |
+| Démo publique | Ouvrir le site avec `/#demo` ou choisir **Écouter la démo sans compte** | Extrait de 13 secondes du chapitre 1 d’*Amplifiez votre ministère*, de Dag Heward-Mills, préenregistré avec Google WaveNet G |
 | Compte découverte | Choisir **Continuer avec Google** | Compte Supabase et même démo, avec progression locale propre au compte |
 | Bêta sur invitation | Se connecter avec le compte Google approuvé par le propriétaire | Bibliothèque personnelle, progression synchronisée, extraits et conversions sous quota |
 
